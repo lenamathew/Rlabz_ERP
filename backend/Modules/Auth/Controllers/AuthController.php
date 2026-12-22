@@ -16,6 +16,12 @@ class AuthController extends Controller
      */
     public function register(Request $request)
     {
+        // Optional deployment switch (config/access.php): a restricted deployment
+        // can turn off self-registration entirely. Default: enabled (unchanged).
+        if (!config('access.public_registration', true)) {
+            return response()->json(['error' => 'Registration is disabled on this deployment.'], 403);
+        }
+
         $validated = $request->validate([
             'name' => 'required|string|max:150',
             'email' => 'required|string|email|max:255|unique:users',
@@ -57,6 +63,16 @@ class AuthController extends Controller
                 'Email must contain @rajagiri.edu.'
             );
             return response()->json(['error' => 'Email must contain @rajagiri.edu'], 401);
+        }
+
+        // Optional deployment allowlist (config/access.php). When configured, only the
+        // listed accounts may log in, even if another account's password is correct.
+        // Checked before the password so it never confirms other accounts' passwords.
+        // Empty allowlist (default) = no restriction, i.e. existing behaviour.
+        $allowedEmails = config('access.allowed_login_emails', []);
+        if (!empty($allowedEmails) && !in_array(strtolower(trim($email)), $allowedEmails, true)) {
+            $this->recordFailedLogin($request, $email, 'Login Failed - Not Allowlisted', 'Account is not permitted on this deployment.');
+            return response()->json(['error' => 'This deployment is restricted to authorised accounts.'], 403);
         }
 
         $user = DB::table('users')->where('email', $email)->first();

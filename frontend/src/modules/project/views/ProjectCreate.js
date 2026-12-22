@@ -46,16 +46,26 @@ export async function ProjectCreate(route, router) {
               <label>Project Source</label>
               <select name="source_type" id="create-source-type" class="premium-input">
                 <option value="">Select source (optional)</option>
-                <option value="client">Client</option>
-                <option value="inhouse">In-house</option>
-                <option value="research">Research</option>
+                <option value="faculty">Faculty</option>
+                <option value="student">Student</option>
+                <option value="alumni">Alumni</option>
+                <option value="institution">Institution</option>
+                <option value="external">External client</option>
+                <option value="other">Other</option>
               </select>
             </div>
             <div class="form-group">
               <label>Brought By</label>
-              <select name="brought_by" id="create-brought-by" class="premium-input">
-                <option value="">Select source first</option>
-              </select>
+              <input type="text" name="brought_by" id="create-brought-by" class="premium-input" maxlength="150" list="create-brought-by-options" placeholder="Who brought this project?" />
+              <datalist id="create-brought-by-options">
+                <option value="Faculty"></option>
+                <option value="Student"></option>
+                <option value="Alumni"></option>
+                <option value="Coordinator"></option>
+                <option value="Director"></option>
+                <option value="Client"></option>
+                <option value="Management"></option>
+              </datalist>
             </div>
             <div class="form-group">
               <label>Contact Email</label>
@@ -161,16 +171,14 @@ export async function ProjectCreate(route, router) {
   const broughtSel = container.querySelector('#create-brought-by');
   const statusSel = container.querySelector('#create-status-select');
 
+  // source_type values must match the backend validation / DB enum:
+  // faculty, student, alumni, institution, external, other.
+  // For 'other', the backend requires brought_by as the "please specify" text.
   sourceSel?.addEventListener('change', () => {
-    const val = sourceSel.value;
-    const opts = val === 'client'
-      ? ['Client', 'Coordinator', 'Director', 'Alumni', 'Faculty', 'Management']
-      : (val ? ['Internal', 'Faculty', 'Coordinator', 'Director', 'Student'] : []);
-    if (broughtSel) {
-      broughtSel.innerHTML = opts.length
-        ? `<option value="">Select brought by</option>${opts.map(o => `<option value="${o}">${o}</option>`).join('')}`
-        : '<option value="">Select source first</option>';
-    }
+    if (!broughtSel) return;
+    const isOther = sourceSel.value === 'other';
+    broughtSel.required = isOther;
+    broughtSel.placeholder = isOther ? 'Please specify the source (required)' : 'Who brought this project?';
   });
 
   if (isCoordinator && statusSel) {
@@ -210,9 +218,10 @@ export async function ProjectCreate(route, router) {
       const token = localStorage.getItem('token');
       const response = await fetch(`${API_BASE}/projects`, {
         method: 'POST',
-        headers: { 
+        headers: {
           'Authorization': 'Bearer ' + token,
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
         },
         body: JSON.stringify(payload)
       });

@@ -505,16 +505,26 @@ export async function ProjectDashboard(route, router) {
                     <label style="display:block; font-size:0.82rem; font-weight:600; margin-bottom:0.3rem;">Source <span style="color:#dc2626;">*</span></label>
                     <select name="source_type" id="coord-source-type" class="premium-input" required>
                       <option value="">Select source</option>
-                      <option value="client">Client</option>
-                      <option value="inhouse">In-house</option>
-                      <option value="research">Research</option>
+                      <option value="faculty">Faculty</option>
+                      <option value="student">Student</option>
+                      <option value="alumni">Alumni</option>
+                      <option value="institution">Institution</option>
+                      <option value="external">External client</option>
+                      <option value="other">Other</option>
                     </select>
                   </div>
                   <div>
                     <label style="display:block; font-size:0.82rem; font-weight:600; margin-bottom:0.3rem;">Brought By</label>
-                    <select name="brought_by" id="coord-brought-by" class="premium-input">
-                      <option value="">Select source first</option>
-                    </select>
+                    <input type="text" name="brought_by" id="coord-brought-by" class="premium-input" maxlength="150" list="coord-brought-by-options" placeholder="Who brought this project?" />
+                    <datalist id="coord-brought-by-options">
+                      <option value="Faculty"></option>
+                      <option value="Student"></option>
+                      <option value="Alumni"></option>
+                      <option value="Coordinator"></option>
+                      <option value="Director"></option>
+                      <option value="Client"></option>
+                      <option value="Management"></option>
+                    </datalist>
                   </div>
                   <div>
                     <label style="display:block; font-size:0.82rem; font-weight:600; margin-bottom:0.3rem;">Client / Partner Name <span style="color:#dc2626;">*</span></label>
@@ -577,16 +587,14 @@ export async function ProjectDashboard(route, router) {
 
       const sourceSel = modalHost.querySelector('#coord-source-type');
       const broughtSel = modalHost.querySelector('#coord-brought-by');
+      // source_type values must match the backend validation / DB enum:
+      // faculty, student, alumni, institution, external, other.
+      // For 'other', the backend requires brought_by as the "please specify" text.
       sourceSel?.addEventListener('change', () => {
-        const val = sourceSel.value;
-        const opts = val === 'client'
-          ? ['Client', 'Coordinator', 'Director', 'Alumni', 'Faculty', 'Management']
-          : (val ? ['Internal', 'Faculty', 'Coordinator', 'Director', 'Student'] : []);
-        if (broughtSel) {
-          broughtSel.innerHTML = opts.length
-            ? `<option value="">Select brought by</option>${opts.map(o => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join('')}`
-            : '<option value="">Select source first</option>';
-        }
+        if (!broughtSel) return;
+        const isOther = sourceSel.value === 'other';
+        broughtSel.required = isOther;
+        broughtSel.placeholder = isOther ? 'Please specify the source (required)' : 'Who brought this project?';
       });
 
       const form = modalHost.querySelector('#coord-create-project-form');
@@ -612,6 +620,7 @@ export async function ProjectDashboard(route, router) {
             headers: {
               Authorization: 'Bearer ' + token,
               'Content-Type': 'application/json',
+              Accept: 'application/json',
             },
             body: JSON.stringify(payload),
           });

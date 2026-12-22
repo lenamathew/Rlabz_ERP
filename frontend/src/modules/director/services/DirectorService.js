@@ -71,23 +71,10 @@ const API_BASE = `${ROOT_API_BASE}/director`;
 
 async function getAuthHeadersAsync(forceRefresh = false) {
   let token = localStorage.getItem('token') || localStorage.getItem('access_token');
-  if (!token || forceRefresh) {
-    try {
-      const res = await fetch(`${ROOT_API_BASE}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'director@rajagiri.edu', password: 'director123' })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.access_token) {
-          token = data.access_token;
-          localStorage.setItem('token', token);
-          localStorage.setItem('user', JSON.stringify(data.user));
-        }
-      }
-    } catch (e) {}
-  }
+  // Only the signed-in user's own token is used. A hard-coded fallback login used
+  // to live here; it was removed because its credentials were public in the repo
+  // and it could silently replace the current session. `forceRefresh` is kept so
+  // existing callers need no change; a 401 now falls through to normal handling.
   return {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
