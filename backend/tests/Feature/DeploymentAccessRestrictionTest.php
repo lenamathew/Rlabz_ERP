@@ -7,10 +7,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 /**
- * Optional deployment restrictions (config/access.php):
+ * Deployment restrictions (config/access.php):
  * - access.allowed_login_emails: only listed accounts may log in.
+ * - access.restrict_logins: restrict logins even when the list is empty (fail closed).
  * - access.public_registration: false blocks POST /api/auth/register.
- * Both default to "unrestricted", which must keep the existing behaviour.
+ * Outside production the defaults are "unrestricted" (existing behaviour);
+ * with APP_ENV=production the defaults are restricted.
  */
 class DeploymentAccessRestrictionTest extends TestCase
 {
@@ -58,7 +60,7 @@ class DeploymentAccessRestrictionTest extends TestCase
 
     public function test_without_allowlist_every_valid_account_can_log_in(): void
     {
-        config(['access.allowed_login_emails' => []]);
+        config(['access.allowed_login_emails' => [], 'access.restrict_logins' => false]);
 
         $this->login($this->allowedEmail)->assertStatus(200)->assertJsonStructure(['access_token']);
         $this->login($this->otherEmail)->assertStatus(200)->assertJsonStructure(['access_token']);
@@ -118,5 +120,80 @@ class DeploymentAccessRestrictionTest extends TestCase
         ])->assertStatus(201);
 
         $this->assertDatabaseHas('users', ['email' => $email, 'role' => 'student']);
+    }
+
+    public function test_restricted_mode_with_empty_allowlist_refuses_every_login(): void
+    {
+        config(['access.allowed_login_emails' => [], 'access.restrict_logins' => true]);
+
+        $this->login($this->allowedEmail)->assertStatus(403);
+        $this->login($this->otherEmail)->assertStatus(403);
+    }
+
+    public function test_restricted_mode_allows_only_listed_accounts(): void
+    {
+        config(['access.allowed_login_emails' => [strtolower($this->allowedEmail)], 'access.restrict_logins' => true]);
+
+        $this->login($this->allowedEmail)->assertStatus(200)->assertJsonStructure(['access_token']);
+        $this->login($this->otherEmail)->assertStatus(403);
+    }
+
+    /**
+     * The config file itself must fail closed in production when the variables are missing,
+     * and keep today's open behaviour elsewhere.
+     */
+    public function test_config_defaults_fail_closed_only_in_production(): void
+    {
+        $production = $this->evaluateAccessConfig(['APP_ENV' => 'production']);
+        $this->assertTrue($production['restrict_logins']);
+        $this->assertFalse($production['public_registration']);
+        $this->assertSame([], $production['allowed_login_emails']);
+
+        $local = $this->evaluateAccessConfig(['APP_ENV' => 'local']);
+        $this->assertFalse($local['restrict_logins']);
+        $this->assertTrue($local['public_registration']);
+
+        // On Railway without APP_ENV the defaults must still be restricted.
+        $railway = $this->evaluateAccessConfig(['RAILWAY_ENVIRONMENT_NAME' => 'production']);
+        $this->assertTrue($railway['restrict_logins']);
+        $this->assertFalse($railway['public_registration']);
+
+        $override = $this->evaluateAccessConfig([
+            'APP_ENV' => 'production',
+            'DEMO_ALLOWED_LOGIN_EMAILS' => ' A@rajagiri.edu, b@rajagiri.edu ,',
+            'ALLOW_PUBLIC_REGISTRATION' => 'true',
+            'DEMO_RESTRICT_LOGINS' => 'false',
+        ]);
+        $this->assertSame(['a@rajagiri.edu', 'b@rajagiri.edu'], $override['allowed_login_emails']);
+        $this->assertTrue($override['public_registration']);
+        $this->assertFalse($override['restrict_logins']);
+    }
+
+    /** Evaluates config/access.php with the given environment variables (others unset). */
+    private function evaluateAccessConfig(array $vars): array
+    {
+        $keys = ['APP_ENV', 'DEMO_ALLOWED_LOGIN_EMAILS', 'ALLOW_PUBLIC_REGISTRATION', 'DEMO_RESTRICT_LOGINS',
+            'RAILWAY_ENVIRONMENT_NAME', 'RAILWAY_ENVIRONMENT', 'RAILWAY_PROJECT_ID'];
+        $saved = [];
+        foreach ($keys as $k) {
+            $saved[$k] = [$_SERVER[$k] ?? null, $_ENV[$k] ?? null, getenv($k)];
+            unset($_SERVER[$k], $_ENV[$k]);
+            putenv($k);
+            if (array_key_exists($k, $vars)) {
+                $_SERVER[$k] = $_ENV[$k] = $vars[$k];
+                putenv("$k={$vars[$k]}");
+            }
+        }
+        try {
+            return require config_path('access.php');
+        } finally {
+            foreach ($saved as $k => [$server, $env, $put]) {
+                unset($_SERVER[$k], $_ENV[$k]);
+                putenv($k);
+                if ($server !== null) $_SERVER[$k] = $server;
+                if ($env !== null) $_ENV[$k] = $env;
+                if ($put !== false) putenv("$k=$put");
+            }
+        }
     }
 }
