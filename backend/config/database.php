@@ -58,6 +58,8 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => 'InnoDB',
+            // Session time zone for TIMESTAMP columns (e.g. "+05:30"). Unset = server default.
+            'timezone' => env('DB_TIMEZONE') ?: null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 1012 => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
