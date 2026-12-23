@@ -5,7 +5,7 @@ Branch: `deploy/railway-vercel` on the personal fork `lenamathew/Rlabz_ERP`
 
 | Part | Where | Status (2026-12-23) |
 |---|---|---|
-| Backend (Laravel 9) | Railway project **Rlabz-ERP-Deployment**, service **Rlabz_ERP**, Root Directory `backend` | Connected to this branch; every push auto-deploys (latest builds succeeded). Public domain and variables not yet confirmed. |
+| Backend (Laravel 9) | Railway project **Rlabz-ERP-Deployment**, service **Rlabz_ERP**, Root Directory `backend`, URL `https://rlabzerp-production-1793a53b.up.railway.app` | Live, auto-deploys every push. Variables not set yet (no `APP_KEY`, default `APP_NAME`): authentication answers 503 until `APP_KEY` is set. |
 | Database | Railway MySQL 9.x | Not imported yet. |
 | Frontend (Vite) | Vercel project **rlabz-erp** (scope `lenamatjames-6790`), Root Directory `frontend` | Connected; builds every commit successfully. All its URLs are behind Vercel Authentication (not public). |
 
@@ -33,6 +33,7 @@ Nothing in this folder contains passwords, keys or tokens.
 5. **Demo developer permissions** are limited to viewing/approving projects (no user management).
 6. **Database import uses the MySQL 9.7.4 client in the local Docker container** `rlabz-mysql97-rehearsal`; the XAMPP (MariaDB 10.4) client cannot log in to MySQL 9.
 7. `APP_DEBUG=false` is mandatory: it also disables Laravel's debug routes (`/_ignition/*`).
+8. **No authentication without `APP_KEY`.** Tokens are signed with `APP_KEY`; with a missing or short key, login and every token check return 503 instead of accepting tokens signed with an empty key.
 
 ## Order of operations (lock before data, data before frontend)
 
@@ -45,7 +46,7 @@ Nothing in this folder contains passwords, keys or tokens.
 
 ## Railway
 
-**Backend URL.** Railway → *Rlabz-ERP-Deployment* → service *Rlabz_ERP* → *Settings* → *Networking* → *Public Networking*. If no domain is listed, click *Generate Domain* (no port needed; the app listens on Railway's `$PORT`). It will look like `rlabzerp-production-xxxx.up.railway.app`. Check: `https://<domain>/api/health` → `{"status":"ok",...}` (this does not test the database).
+**Backend URL.** Railway → *Rlabz-ERP-Deployment* → service *Rlabz_ERP* → *Settings* → *Networking* → *Public Networking*. If no domain is listed, click *Generate Domain* (no port needed; the app listens on Railway's `$PORT`). Current domain: `rlabzerp-production-1793a53b.up.railway.app` (also shown in the GitHub commit status of each deployment). Check: `https://<domain>/api/health` → `{"status":"ok",...}` (this does not test the database).
 
 **Variables.** Service → *Variables* → *Raw Editor*: paste `railway/backend-variables.env`, replace the three placeholders (backend domain, Vercel domain, three e-mails), *Update Variables*.
 
