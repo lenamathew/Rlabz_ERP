@@ -13,6 +13,12 @@
 #   migrate   php artisan migrate --force (only if exactly the 10 expected migrations are pending)
 #   verify2   read-only: verify every original row survived the migrations
 #
+# Rollback steps (only after explicit approval):
+#   reset     DESTRUCTIVE: drop every table in the target database. Refuses unless
+#             CONFIRM_RESET="<TARGET_DB>@<TARGET_HOST>" is set exactly. Take a `backup` first.
+#   restore   load a dump (RESTORE_FILE=path) into the target; refuses unless the target is empty
+#             and the dump is complete. Use the post-import dump, then repeat optionb/migrate/verify2.
+#
 # <target.env> is a local file that is NEVER committed (keep it outside the repository). It holds:
 #   TARGET_HOST=...  TARGET_PORT=...  TARGET_DB=...  TARGET_USER=...  TARGET_PASSWORD=...
 # Optional when the MySQL client container reaches the server at a different address than this PC:
@@ -104,6 +110,23 @@ case "$STEP" in
     ;;
   verify2)
     "$PHP" "$REPO/deploy/scripts/verify_database.php" --stage=migrated
+    ;;
+  reset)
+    [ "${CONFIRM_RESET:-}" = "$TARGET_DB@$TARGET_HOST" ] || { echo "ABORT: set CONFIRM_RESET=\"$TARGET_DB@$TARGET_HOST\" to confirm dropping every table in this database"; exit 1; }
+    tables="$(mysql_client -N -e "SET SESSION group_concat_max_len = 1000000; SELECT GROUP_CONCAT(CONCAT('\`', table_name, '\`')) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'" "$TARGET_DB")"
+    if [ "$tables" = "NULL" ] || [ -z "$tables" ]; then echo "Nothing to drop: database is already empty."; exit 0; fi
+    say "Dropping $(echo "$tables" | tr ',' '\n' | wc -l) tables in '$TARGET_DB'"
+    mysql_client -e "SET FOREIGN_KEY_CHECKS = 0; DROP TABLE $tables; SET FOREIGN_KEY_CHECKS = 1;" "$TARGET_DB"
+    "$PHP" "$REPO/deploy/scripts/verify_database.php" --stage=empty
+    ;;
+  restore)
+    : "${RESTORE_FILE:?set RESTORE_FILE to the dump to restore}"
+    [ -f "$RESTORE_FILE" ] || { echo "ABORT: $RESTORE_FILE not found"; exit 1; }
+    tail -1 "$RESTORE_FILE" | grep -q "Dump completed" || { echo "ABORT: $RESTORE_FILE is not a complete dump"; exit 1; }
+    "$PHP" "$REPO/deploy/scripts/verify_database.php" --stage=empty >/dev/null || { echo "ABORT: target database is not empty (run reset first, after approval)"; exit 1; }
+    say "Restoring $(basename "$RESTORE_FILE") ($(sha256sum "$RESTORE_FILE" | cut -c1-16)) into '$TARGET_DB'"
+    mysql_client --default-character-set=utf8mb4 "$TARGET_DB" < "$RESTORE_FILE"
+    echo "restore finished"
     ;;
   *)
     echo "unknown step: $STEP"; exit 2 ;;

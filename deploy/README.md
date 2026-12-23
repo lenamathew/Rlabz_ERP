@@ -3,74 +3,63 @@
 Branch: `deploy/railway-vercel` on the personal fork `lenamathew/Rlabz_ERP`
 (never pushed to `ann-jo-mathew/Rlabz_ERP`).
 
-| Part | Where | Notes |
+| Part | Where | Status (2026-12-23) |
 |---|---|---|
-| Frontend (Vite) | Vercel, Root Directory `frontend` | `frontend/vercel.json` already present |
-| Backend (Laravel 9) | Railway service, Root Directory `backend` | `backend/railway.json`; auto-deploys on push to this branch |
-| Database | Railway MySQL (9.7.4) | Filled from `db_backups/rlabz_erp_2026-12-22.sql` (51 tables, 495 rows) |
+| Backend (Laravel 9) | Railway project **Rlabz-ERP-Deployment**, service **Rlabz_ERP**, Root Directory `backend` | Connected to this branch; every push auto-deploys (latest builds succeeded). Public domain and variables not yet confirmed. |
+| Database | Railway MySQL 9.x | Not imported yet. |
+| Frontend (Vite) | Vercel project **rlabz-erp** (scope `lenamatjames-6790`), Root Directory `frontend` | Connected; builds every commit successfully. All its URLs are behind Vercel Authentication (not public). |
 
 Nothing in this folder contains passwords, keys or tokens.
 
-## What is in this folder
+## Files
 
 | File | Purpose |
 |---|---|
-| `scripts/production_import.sh` | The whole database procedure as separate, guarded steps (see below). |
-| `scripts/verify_database.php` | Read-only checks: `--stage=empty`, `--stage=imported`, `--stage=migrated`. Exit code 0 = pass. |
-| `scripts/build_manifest.php` | Rebuilds `expected/manifest.json` from the local source database (read-only). |
-| `scripts/lib_fingerprint.php` | Order-independent table fingerprints used by the two scripts above. |
-| `scripts/create_hosted_account.php` | Creates one new coordinator/developer login. Never changes existing accounts. |
-| `sql/01_option_b_mark_brand_kit_migration.sql` | Records the brand-kit column drop as already run, so the column and its data are kept. Idempotent. |
-| `expected/manifest.json` | Expected state of the backup: per-table row counts, column lists and content fingerprints, the 4 brand-kit values, a reference timestamp. Contains no row data apart from those. |
+| `railway/backend-variables.env` | Backend variables to paste into Railway's *Raw Editor* (placeholders only, no secrets). |
+| `scripts/new_app_key.sh` | Generates `APP_KEY` straight onto the Windows clipboard, never displayed; `--clear` wipes the clipboard. |
+| `scripts/check_emails_in_backup.php` | Read-only: do proposed demo e-mails already exist as accounts in the backup? |
+| `scripts/production_import.sh` | The database procedure as separate, guarded steps (table below). |
+| `scripts/verify_database.php` | Read-only checks: `--stage=empty`, `--stage=imported`, `--stage=migrated`. Exit 0 = pass. |
+| `scripts/build_manifest.php`, `scripts/lib_fingerprint.php`, `expected/manifest.json` | Expected state of the backup (per-table row counts, column lists, content fingerprints, brand-kit values, a reference timestamp) and the code that builds/uses it. |
+| `scripts/create_hosted_account.php` | Creates one new coordinator/developer login; never changes existing accounts; password only via an environment variable. |
+| `sql/01_option_b_mark_brand_kit_migration.sql` | Records the brand-kit column drop as already run so the column and its data are kept. Idempotent. |
 
-## Decisions already taken (and why)
+## Decisions (and why)
 
-1. **No migrations on start-up.** `railway.json` only runs `storage:link` and `artisan serve`. Migrations are run once, deliberately, by `production_import.sh migrate`.
-2. **Option B for the brand kits.** Migration `2026_12_12_223000_drop_associated_projects_from_design_brand_kits_table` would delete `design_brand_kits.associated_projects` (the only record of which projects each kit belongs to). It is recorded as run instead of being executed. Undo: `DELETE FROM migrations WHERE migration = '2026_12_12_223000_drop_associated_projects_from_design_brand_kits_table';`
-3. **`DB_TIMEZONE=+05:30` on Railway.** MySQL stores TIMESTAMPs in UTC and shows them in the session time zone. XAMPP runs in IST, Railway in UTC; without this setting every existing date would show 5 h 30 min earlier. Tested: 659/659 date values and the coordinator API match XAMPP.
-4. **Access lock.** `DEMO_ALLOWED_LOGIN_EMAILS` (allowlist) + `ALLOW_PUBLIC_REGISTRATION=false`. 20 of the 24 existing accounts use passwords that are public in the repository, so only new hosted-only accounts are allowed to log in online. ⚠️ An **empty or missing** `DEMO_ALLOWED_LOGIN_EMAILS` means **no restriction** – always verify that an existing account gets HTTP 403.
-5. **Demo developer permissions** are limited to viewing/approving projects (no `admin.manage_users`).
-6. **Import uses the MySQL 9.7.4 client inside the local Docker container** `rlabz-mysql97-rehearsal`: the XAMPP (MariaDB 10.4) client cannot log in to MySQL 9.
+1. **No migrations on start-up.** `backend/railway.json` only runs `storage:link` and `artisan serve`.
+2. **Option B for the brand kits.** Migration `2026_12_12_223000_drop_associated_projects_from_design_brand_kits_table` would delete `design_brand_kits.associated_projects`, the only record of which projects each kit belongs to. It is recorded as run instead of executed. Undo: delete that row from `migrations`.
+3. **`DB_TIMEZONE=+05:30`.** MySQL shows TIMESTAMPs in the session time zone; XAMPP runs in IST, Railway in UTC. Without it every existing date would display 5 h 30 min earlier.
+4. **Login lock fails closed.** When `APP_ENV=production` **or the app runs on Railway** (Railway injects `RAILWAY_ENVIRONMENT_NAME`), logins are limited to `DEMO_ALLOWED_LOGIN_EMAILS` and registration is off unless explicitly enabled. An empty or forgotten allowlist therefore blocks everyone instead of opening the 20 accounts whose passwords are public. Locally nothing changes. Only `/api/auth/login`, `/api/auth/register` and `/api/health` are reachable without a token, so this lock covers all data.
+5. **Demo developer permissions** are limited to viewing/approving projects (no user management).
+6. **Database import uses the MySQL 9.7.4 client in the local Docker container** `rlabz-mysql97-rehearsal`; the XAMPP (MariaDB 10.4) client cannot log in to MySQL 9.
+7. `APP_DEBUG=false` is mandatory: it also disables Laravel's debug routes (`/_ignition/*`).
 
-## Railway backend service variables
+## Order of operations (lock before data, data before frontend)
 
-Set in Railway → backend service → Variables. Values in `<…>` are filled in by you; secrets are never written into files or chat.
+1. Backend code with the fail-closed lock is deployed (automatic on push).
+2. Set the backend variables (`railway/backend-variables.env`, including the allowlist) and `APP_KEY`; Railway redeploys.
+3. **[approval]** Import + Option B + migrations (procedure below).
+4. Immediately check: an existing account → HTTP 403, registration → 403.
+5. **[approval]** Create the hosted-only accounts.
+6. **[approval]** Point the Vercel production deployment at the backend and make it reachable for the teacher.
 
-| Variable | Value |
-|---|---|
-| `APP_NAME` | `RLabZ ERP` |
-| `APP_ENV` | `production` |
-| `APP_DEBUG` | `false` |
-| `APP_KEY` | `<new key: run "php artisan key:generate --show" locally and paste it only into Railway>` (also signs login tokens) |
-| `APP_URL` | `https://<backend>.up.railway.app` |
-| `LOG_CHANNEL` | `stderr` |
-| `DB_CONNECTION` | `mysql` |
-| `DB_HOST` | `${{MySQL.MYSQLHOST}}` |
-| `DB_PORT` | `${{MySQL.MYSQLPORT}}` |
-| `DB_DATABASE` | `${{MySQL.MYSQLDATABASE}}` |
-| `DB_USERNAME` | `${{MySQL.MYSQLUSER}}` |
-| `DB_PASSWORD` | `${{MySQL.MYSQLPASSWORD}}` |
-| `DB_TIMEZONE` | `+05:30` |
-| `CACHE_DRIVER` / `SESSION_DRIVER` | `file` / `file` |
-| `QUEUE_CONNECTION` | `sync` |
-| `CORS_ALLOWED_ORIGINS` | `https://<frontend>.vercel.app` (no trailing slash; comma-separate several) |
-| `DEMO_ALLOWED_LOGIN_EMAILS` | `<teacher>@rajagiri.edu,<you>@rajagiri.edu,<developer>@rajagiri.edu` |
-| `ALLOW_PUBLIC_REGISTRATION` | `false` |
+## Railway
 
-(`${{MySQL.…}}` assumes the database service is named `MySQL`; use its actual name.)
+**Backend URL.** Railway → *Rlabz-ERP-Deployment* → service *Rlabz_ERP* → *Settings* → *Networking* → *Public Networking*. If no domain is listed, click *Generate Domain* (no port needed; the app listens on Railway's `$PORT`). It will look like `rlabzerp-production-xxxx.up.railway.app`. Check: `https://<domain>/api/health` → `{"status":"ok",...}` (this does not test the database).
 
-Volume: attach one volume to the backend service at `/app/storage/app/public` (uploaded files and profile photos).
+**Variables.** Service → *Variables* → *Raw Editor*: paste `railway/backend-variables.env`, replace the three placeholders (backend domain, Vercel domain, three e-mails), *Update Variables*.
 
-## Vercel project settings
+**APP_KEY** (never displayed or sent anywhere):
 
-- Root Directory: `frontend` (build settings come from `frontend/vercel.json`).
-- Environment variable `VITE_API_URL` = `https://<backend>.up.railway.app` – **without** `/api` (the app appends it). It is baked in at build time: redeploy after changing it.
+```bash
+bash deploy/scripts/new_app_key.sh          # key is now on the clipboard
+# Railway -> Variables -> New Variable -> name APP_KEY -> Ctrl+V -> Add
+bash deploy/scripts/new_app_key.sh --clear  # wipe the clipboard
+```
 
-## Production database procedure
+**Volume.** Attach one volume to the backend service at `/app/storage/app/public` (uploads, profile photos).
 
-Prerequisites: Docker Desktop running with container `rlabz-mysql97-rehearsal`; a Railway MySQL service with **public networking** enabled.
-
-Create a local file **outside the repository**, e.g. `D:\RLabz\railway-target.env`, from the MySQL service's *Connect → Public network* values:
+**Database access for the import.** MySQL service → *Settings* → *Networking* → enable the TCP proxy; its *Connect* tab shows the public host, port, user, password and database. Save them in a file **outside the repository**, e.g. `D:\RLabz\railway-target.env`:
 
 ```
 TARGET_HOST=<public proxy host>
@@ -80,68 +69,73 @@ TARGET_USER=root
 TARGET_PASSWORD=<password>
 ```
 
-Then, from the repository root in Git Bash (`PHP_BIN=/c/xampp/php/php.exe`), run **one step at a time**; each step stops on the first problem:
+## Vercel
 
-| # | Command (`bash deploy/scripts/production_import.sh <env> <step>`) | Writes? | Expected result |
+The project already builds every commit (clean `npm ci` + build of this branch verified; all 422 local imports have exact-case paths, so Linux builds behave like Windows). Remaining settings, in the Vercel project *rlabz-erp*:
+
+1. *Settings → Environment Variables*: `VITE_API_URL` = `https://<backend-domain>.up.railway.app` (**without** `/api`) for Production (and Preview). It is baked in at build time → redeploy afterwards.
+2. *Settings → Environments → Production → Branch Tracking*: production branch `deploy/railway-vercel` (the default `main` lacks the deployment fixes). Alternative without changing this: *Promote to Production* on the latest `deploy/railway-vercel` deployment.
+3. *Settings → Deployment Protection*: currently all URLs require a Vercel login. To let the teacher in, either turn protection off for Production or share a protected link. This is the "expose the frontend" step.
+4. The production domain shown under *Settings → Domains* goes into `CORS_ALLOWED_ORIGINS` on Railway.
+
+Note: `https://rlabz-erp.vercel.app` is public but serves an **older** build (old Source options, hard-coded fallback login) pointing at a Railway backend that no longer exists. It is not built from this fork; it appears to be the earlier deployment by the original team.
+
+## Production database procedure
+
+Git Bash, repository root, `export PHP_BIN=/c/xampp/php/php.exe`, Docker Desktop running. One step at a time:
+`bash deploy/scripts/production_import.sh /d/RLabz/railway-target.env <step>`
+
+| # | Step | Writes? | Refuses when / expected result |
 |---|---|---|---|
-| 1 | `check` | no | MySQL 9.x, `Target database is empty` PASS |
-| 2 | `import` | yes – loads the backup | refuses unless backup fingerprint is `1b879b9e942dacd5…` and target is empty |
-| 3 | `verify1` | no | 11/11 PASS: 51 tables, 495 rows, identical content, 103 FKs, brand kits, timestamp |
-| 4 | `BACKUP_LABEL=post-import … backup` | local file only | dump in `db_backups/` (rollback point) |
-| 5 | `optionb` | 1 row in `migrations` | row for the brand-kit migration, next batch |
-| 6 | `migrate` | yes – 10 migrations | refuses unless exactly the 10 rehearsed migrations are pending, Laravel points at the target and `marketing_expenses` is empty |
-| 7 | `verify2` | no | all PASS; 4 new tables; 110 FKs |
-| 8 | `BACKUP_LABEL=post-migrations … backup` | local file only | dump in `db_backups/` |
+| 1 | `check` | no | target not empty → expect `Target database is empty` PASS, MySQL 9.x |
+| 2 | `import` | loads the backup | backup fingerprint ≠ `1b879b9e942dacd5…` or target not empty |
+| 3 | `verify1` | no | 11/11 PASS (51 tables, 495 rows, identical content, 103 FKs, brand kits, timestamp, 86 migrations) |
+| 4 | `backup` with `BACKUP_LABEL=post-import` | local file in `db_backups/` | dump incomplete → this is the rollback point |
+| 5 | `optionb` | 1 row in `migrations` | idempotent |
+| 6 | `migrate` | 10 migrations | Laravel not pointing at the target, pending set ≠ the 10 rehearsed ones, `marketing_expenses` not empty |
+| 7 | `verify2` | no | all PASS, 4 new tables, 110 FKs |
+| 8 | `backup` with `BACKUP_LABEL=post-migrations` | local file | — |
 
-Then create the hosted-only accounts (you type the password privately into your own terminal):
+Then create the accounts (you type each password privately; nothing is shown):
 
 ```bash
+/c/xampp/php/php.exe deploy/scripts/check_emails_in_backup.php <e-mail 1> <e-mail 2> <e-mail 3>
 set -a; source <(tr -d '\r' < /d/RLabz/railway-target.env); set +a
 export DB_HOST=$TARGET_HOST DB_PORT=$TARGET_PORT DB_DATABASE=$TARGET_DB DB_USERNAME=$TARGET_USER DB_PASSWORD=$TARGET_PASSWORD DB_TIMEZONE=+05:30
 read -rs HOSTED_ACCOUNT_PASSWORD; export HOSTED_ACCOUNT_PASSWORD
-/c/xampp/php/php.exe deploy/scripts/create_hosted_account.php --email=<address> --name="<Full Name>" --role=coordinator
+/c/xampp/php/php.exe deploy/scripts/create_hosted_account.php --email=<address> --name="<Full Name>" --role=coordinator   # or developer
 unset HOSTED_ACCOUNT_PASSWORD
 ```
-
-Finally set `DEMO_ALLOWED_LOGIN_EMAILS` to the new addresses and redeploy the backend.
-Optional: the backup references one existing profile photo; until that file is copied into the volume, that user's avatar simply shows as missing.
-
-## Post-deployment checks
-
-1. `GET https://<backend>/api/health` → `{"status":"ok"}` (does **not** test the database).
-2. Log in on the Vercel site with each hosted account → lands on its dashboard.
-3. An existing account (e.g. the old coordinator) → **403** "restricted to authorised accounts".
-4. Registration → 403.
-5. Coordinator → Projects: 28 projects; project 21 shows created 2026-11-17 17:46 (same as local).
-6. Coordinator creates a proposal → developer accepts it → coordinator sees "accepted".
-7. Brand kits show their linked projects.
 
 ## Rollback plan
 
 | Situation | Action |
 |---|---|
-| Import fails part-way | Target held no data before: drop the partially imported tables in the Railway database and repeat from step 1 (needs approval). |
-| Migration step fails or verify2 fails | Restore the **post-import** dump (step 4) into an emptied Railway database, investigate locally on the container before retrying. |
-| Bad backend release | Railway → Deployments → redeploy the previous successful deployment (or `git revert` on this branch and push). Code changes never touch the database. |
-| Bad frontend release | Vercel → Deployments → *Instant Rollback* to the previous deployment. |
-| Unwanted logins | Set `DEMO_ALLOWED_LOGIN_EMAILS` to a single address you control (never empty), redeploy. |
-| Take everything offline | Remove the public domains of the backend/frontend in Railway/Vercel. Data stays in the Railway database. |
+| Import fails part-way, or `verify1` fails | `CONFIRM_RESET="<db>@<host>" … reset` (drops only this database's tables), fix the cause, start again at `check`. |
+| `migrate` or `verify2` fails | `reset` as above, then `RESTORE_FILE=db_backups/<post-import dump> … restore`, `verify1`, investigate on the local container before retrying `optionb`/`migrate`. |
+| Bad backend release | Railway → *Deployments* → redeploy the previous successful one (or `git revert` + push). Code releases never change the database. |
+| Bad frontend release | Vercel → *Deployments* → *Instant Rollback*. |
+| Unwanted logins | Remove addresses from `DEMO_ALLOWED_LOGIN_EMAILS` (an empty list blocks everyone in production), redeploy. |
+| Take everything offline | Remove the public domain (Railway) / re-enable Deployment Protection (Vercel). Data stays. |
 
-The original `db_backups/rlabz_erp_2026-12-22.sql` and the local XAMPP database are never modified by any step.
+`reset`, `restore`, `import` and `migrate` against Railway each need explicit approval. Rehearsed end-to-end, including a full reset → restore → re-migrate drill.
 
-## Evidence (local rehearsal, 2026-12-23, MySQL 9.7.4 in Docker)
+## Post-deployment checks
 
-- Import of the backup: exit 0, no errors; 261 deprecation warnings only (int display width, utf8mb3 alias/collation, unsigned decimal).
-- 51/51 tables, 495/495 rows, every value identical to XAMPP (content fingerprints), 103 FKs, 0 orphans, 191 indexes, identical AUTO_INCREMENT values.
-- Option B + 10 migrations: all DONE; afterwards every original row/column still identical (renamed `marketing_budget` → `design_payroll_budget` values kept), 4 new tables, 110 FKs, 0 orphans.
-- Full dress rehearsal of `production_import.sh` (steps 1–8) on a fresh empty database: all PASS; guards refuse a second import, a second migrate run and an unreachable/wrong target.
-- PHPUnit on a migrated MySQL 9.7.4 copy: 174 tests – 172 passed, 1 skipped (no suitable test data), 2 failed: both are the known missing `design_work_logs` table (Design module, pre-existing, out of scope).
-- Coordinator HTTP smoke test: 19/19; hosted-account flow (allowlist, registration off, coordinator proposal → developer accept): 10/10.
+1. `/api/health` → ok. 2. Each hosted account logs in on the Vercel site. 3. Existing account (e.g. the old coordinator) → 403. 4. Registration → 403. 5. Coordinator → Projects: 28 projects; project 21 created 2026-11-17 17:46. 6. Coordinator proposal → developer accepts → coordinator sees "accepted". 7. Brand kits show their projects.
 
-## Known issues (not deployment blockers, intentionally unchanged)
+## Evidence (local, MySQL 9.7.4 in Docker, 2026-12-23)
 
-- Design module: `design_work_logs` table is used but never created by a migration → some Design views return 500.
-- Projects with identical `created_at` (the 16 imported projects 21–36) are listed in an engine-dependent order (MySQL vs MariaDB); data is identical.
-- `TrustProxies` is unchanged: behind Railway's proxy all clients may share one rate-limit bucket (60 requests/min). To be revisited once Railway's proxy addresses are observed.
-- `/api/health` does not check the database.
-- `php artisan serve` is single-process: fine for a demo, not for heavy traffic.
+- Backup import: exit 0, no errors (deprecation warnings only). 51/51 tables, 495/495 rows, identical content, 103 FKs, 0 orphans.
+- Option B + 10 migrations: every original row/column unchanged; 4 new tables; 110 FKs; 0 orphans.
+- `production_import.sh`: two complete runs on fresh databases plus a reset → restore → re-migrate drill; all guards refused unsafe repeats, wrong targets, unconfirmed resets and restores into non-empty databases.
+- PHPUnit on a migrated MySQL 9.7.4 copy: 177 tests – 174 passed, 1 skipped (no suitable test data), 2 failed (known missing `design_work_logs` table, Design module, out of scope).
+- Production-mode HTTP checks: with no access variables every login and registration → 403, `/_ignition/*` → 404; with the Railway template values: lock, registration, time zone and CORS behave as intended.
+- Coordinator API smoke test 19/19; hosted-account flow (allowlist, coordinator proposal → developer accept) 10/10; `APP_KEY` clipboard procedure validated (key accepted by Laravel, never shown).
+
+## Known issues (not blockers, intentionally unchanged)
+
+- Design module: `design_work_logs` table used but never created → some Design views return 500.
+- The 16 imported projects (21–36) share one `created_at`, so their list order can differ from local.
+- `TrustProxies` unchanged: behind Railway's proxy all clients may share one rate-limit bucket (60 requests/min). Revisit after observing Railway's proxy addresses.
+- `/api/health` does not check the database; `php artisan serve` is single-process (fine for a demo).
