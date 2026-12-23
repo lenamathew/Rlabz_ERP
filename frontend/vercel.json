@@ -5,6 +5,14 @@
   "installCommand": "npm install",
   "rewrites": [
     {
+      "source": "/api/:path*",
+      "destination": "https://rlabzerp-production-1793a53b.up.railway.app/api/:path*"
+    },
+    {
+      "source": "/storage/:path*",
+      "destination": "https://rlabzerp-production-1793a53b.up.railway.app/storage/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
