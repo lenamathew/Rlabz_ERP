@@ -1,0 +1,867 @@
+{
+    "source": {
+        "database": "rlabz_erp",
+        "server": "10.4.32-MariaDB",
+        "built_at_utc": "2026-12-23T10:57:12+00:00"
+    },
+    "tables": {
+        "audit_logs": {
+            "rows": 244,
+            "columns": [
+                "id",
+                "user_id",
+                "action",
+                "description",
+                "created_at"
+            ],
+            "fingerprint": "2f02464db63b1d9f96faf87a2e02f492241a194f9b6f175d39cf6cb7155acd61"
+        },
+        "certificates": {
+            "rows": 7,
+            "columns": [
+                "id",
+                "project_id",
+                "module_id",
+                "student_id",
+                "certificate_number",
+                "description",
+                "issue_date",
+                "certificate_file",
+                "issued_by"
+            ],
+            "fingerprint": "5e955afd763234a4609ae69c95e7f8dbe10073834e0cb0319b32051bd3de106c"
+        },
+        "chats": {
+            "rows": 2,
+            "columns": [
+                "id",
+                "project_id",
+                "title",
+                "created_by",
+                "is_active",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "c9d28ffa42a3ecf139ad11209c15862fb004bf13f4ce56823de4cce54d99a04a"
+        },
+        "chat_messages": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "chat_id",
+                "sender_id",
+                "message",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "chat_participants": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "chat_id",
+                "user_id",
+                "joined_at",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "client_payments": {
+            "rows": 2,
+            "columns": [
+                "id",
+                "invoice_id",
+                "project_finance_id",
+                "amount",
+                "payment_date",
+                "payment_method",
+                "payment_type",
+                "payment_reference",
+                "status",
+                "remarks",
+                "recorded_by",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "aa7ba48d6b07217b91b02704fe95bfa8d7ca28c22a4eb6b12ae8d9da7f8f7a61"
+        },
+        "client_requirements": {
+            "rows": 4,
+            "columns": [
+                "id",
+                "project_id",
+                "task_id",
+                "description",
+                "document_path",
+                "uploaded_by",
+                "uploaded_on"
+            ],
+            "fingerprint": "ce11a130b5ef1ffe28e1c89f0898ad5ac5f0aafd3f1f2d3ff423817d6a61851c"
+        },
+        "design_assets": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "title",
+                "project_id",
+                "campaign",
+                "brand_kit_name",
+                "division",
+                "work_type",
+                "source_ticket_id",
+                "designer_id",
+                "preview_url",
+                "deliverable_url",
+                "source_file_url",
+                "packaged_formats",
+                "tags",
+                "usage_count",
+                "metadata",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "design_audit_logs": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "ticket_id",
+                "user_id",
+                "action",
+                "previous_value",
+                "new_value",
+                "reason",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "design_brand_kits": {
+            "rows": 4,
+            "columns": [
+                "id",
+                "slug",
+                "name",
+                "description",
+                "applicable_entity",
+                "institution_or_client",
+                "associated_projects",
+                "branding_portal_url",
+                "logo_url",
+                "brand_colors",
+                "typography",
+                "guidelines",
+                "downloadable_kits",
+                "is_active",
+                "created_by",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "343330c9b6cf1947e917997b1df96cc1ad4202effd1f4f836eb6ed71fbd59440"
+        },
+        "design_comments": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "ticket_id",
+                "version_id",
+                "user_id",
+                "parent_id",
+                "comment",
+                "status",
+                "resolved_by",
+                "resolved_at",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "design_notifications": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "ticket_id",
+                "user_id",
+                "event",
+                "title",
+                "message",
+                "channel",
+                "is_read",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "design_tickets": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "ticket_number",
+                "work_type",
+                "project_id",
+                "title",
+                "purpose",
+                "requester_id",
+                "requesting_division",
+                "target_audience",
+                "publishing_channel",
+                "required_by",
+                "committed_delivery_date",
+                "priority",
+                "final_copy",
+                "reference_links",
+                "attachments",
+                "brand_constraints",
+                "brand_kit_name",
+                "type_specific_fields",
+                "status",
+                "ball_is_with",
+                "assigned_to",
+                "collaborators",
+                "estimated_hours",
+                "actual_hours_logged",
+                "on_hold_reason",
+                "cancellation_reason",
+                "revision_count",
+                "current_version_id",
+                "approved_by",
+                "approved_at",
+                "second_level_approved_by",
+                "second_level_approved_at",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "design_user_profiles": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "user_id",
+                "division",
+                "skill_tags",
+                "weekly_capacity_hours",
+                "is_active",
+                "notification_preferences",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "design_versions": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "ticket_id",
+                "version_number",
+                "uploader_id",
+                "file_url",
+                "file_name",
+                "file_type",
+                "file_size_kb",
+                "change_notes",
+                "is_current",
+                "is_approved",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "development_allocations": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "project_finance_id",
+                "recipient_type",
+                "recipient_id",
+                "amount",
+                "remarks",
+                "created_by",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "faculty_payments": {
+            "rows": 1,
+            "columns": [
+                "id",
+                "project_faculty_id",
+                "project_finance_id",
+                "faculty_id",
+                "amount",
+                "status",
+                "payment_date",
+                "payment_method",
+                "payment_reference",
+                "remarks",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "b3f4800b5dc598fc17b79c35c0e42039b49b3b53289e4f6dd7e2a1c6b2f919ba"
+        },
+        "faculty_profiles": {
+            "rows": 2,
+            "columns": [
+                "id",
+                "faculty_id",
+                "department",
+                "designation",
+                "created_at",
+                "updated_at",
+                "photo"
+            ],
+            "fingerprint": "3282950c18414f108ddf55adf83ca7e4115cadce3828b30a38b693e12869a44b"
+        },
+        "feedback": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "project_id",
+                "faculty_id",
+                "student_id",
+                "comments",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "final_project_documents": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "project_id",
+                "final_report",
+                "code_handover",
+                "closure_notes",
+                "uploaded_on"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "finance_settings": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "student_hourly_rate",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "github_repositories": {
+            "rows": 1,
+            "columns": [
+                "id",
+                "project_id",
+                "student_id",
+                "link_type",
+                "repository_name",
+                "branch_name",
+                "repository_url",
+                "branch_url",
+                "submitted_date",
+                "is_verified",
+                "verified_by",
+                "verified_at",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "9cc35702e41c0f35bbc51de6da72f5c182bf1fd77785dfc97962488d95cc36af"
+        },
+        "hosting_charges": {
+            "rows": 2,
+            "columns": [
+                "id",
+                "project_finance_id",
+                "charge_type",
+                "amount",
+                "purchase_date",
+                "expiry_date",
+                "domain_name",
+                "reference_details",
+                "name_or_reference",
+                "description",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "69a47a99179df7b3ec34f5660823b86f1f180dac710da11cad4650ea392388e4"
+        },
+        "invoices": {
+            "rows": 1,
+            "columns": [
+                "id",
+                "project_finance_id",
+                "invoice_number",
+                "invoice_date",
+                "due_date",
+                "amount_before_gst",
+                "gst_percentage",
+                "description",
+                "created_by",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "9e811a63f15770ca7d1bd6f1776205829d447e20a7ebb1690b91f2e8eae3b083"
+        },
+        "invoice_items": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "invoice_id",
+                "description",
+                "rate",
+                "quantity",
+                "amount",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "maintenance_support_charges": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "project_finance_id",
+                "amount",
+                "description",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "marketing_expenses": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "project_finance_id",
+                "title",
+                "category",
+                "amount",
+                "expense_date",
+                "vendor",
+                "recorded_by",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "meetings": {
+            "rows": 8,
+            "columns": [
+                "id",
+                "project_id",
+                "title",
+                "meeting_type",
+                "scheduled_at",
+                "location",
+                "mode",
+                "meeting_link",
+                "agenda",
+                "status",
+                "created_by",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "737f52411754e490314eb02e6c839811dca03a713ae89e66da45635f83f971fa"
+        },
+        "meeting_notes": {
+            "rows": 1,
+            "columns": [
+                "id",
+                "meeting_id",
+                "minutes",
+                "important_decisions",
+                "uploaded_by",
+                "uploaded_on",
+                "file"
+            ],
+            "fingerprint": "e6ed92b724e66920f8cfdc1c637fe20ed0360fc697cc168bfe06f96212081949"
+        },
+        "meeting_participants": {
+            "rows": 4,
+            "columns": [
+                "id",
+                "meeting_id",
+                "user_id",
+                "attendance_status",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "6b2d954bd49464a285297464f8ad8670873dd480d4f2064a44e17c63546ad2ba"
+        },
+        "migrations": {
+            "rows": 86,
+            "columns": [
+                "id",
+                "migration",
+                "batch"
+            ],
+            "fingerprint": "1596f31ece794ac0429bee4a8e8d1889e1506ffef3b65822955d1a45794bff51"
+        },
+        "modules": {
+            "rows": 8,
+            "columns": [
+                "id",
+                "project_id",
+                "weight_percentage",
+                "module_name",
+                "description",
+                "document_name",
+                "document_path",
+                "status",
+                "created_by",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "7f4f4a11e52c9985a73834d3585d43adf5e65358c2110ff25314a42e34c8d53e"
+        },
+        "module_student": {
+            "rows": 2,
+            "columns": [
+                "id",
+                "module_id",
+                "student_id",
+                "assigned_date",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "b4e4647e04c3de08e5c6f627716f451000529363e5c400180089809126feab17"
+        },
+        "notifications": {
+            "rows": 11,
+            "columns": [
+                "id",
+                "user_id",
+                "project_id",
+                "type",
+                "urgency",
+                "message",
+                "is_read",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "cbfb320448a533c5da7417b639eabff7fb76dba52db20d53ece36ff8141f1455"
+        },
+        "personal_access_tokens": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "tokenable_type",
+                "tokenable_id",
+                "name",
+                "token",
+                "abilities",
+                "last_used_at",
+                "expires_at",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "projects": {
+            "rows": 28,
+            "columns": [
+                "id",
+                "title",
+                "project_type",
+                "source_type",
+                "brought_by",
+                "client_name",
+                "contact_email",
+                "contact_phone",
+                "requirements",
+                "deliverables",
+                "expected_timeline",
+                "budget",
+                "priority",
+                "status",
+                "drive_link",
+                "created_by",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "c6a0153bd6ea3dce93e70fba3245be5d73028da5141232f1d552422cb5c096b7"
+        },
+        "project_closures": {
+            "rows": 1,
+            "columns": [
+                "id",
+                "project_id",
+                "closed_by",
+                "closure_date",
+                "final_status",
+                "remarks"
+            ],
+            "fingerprint": "246823d2fde4e464187a9a464c07ee923d9e067715537d014e52061da489b380"
+        },
+        "project_faculty": {
+            "rows": 8,
+            "columns": [
+                "id",
+                "project_id",
+                "faculty_id",
+                "assigned_date",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "010cc1c2d807f2c2181540d311083bd07ef783864f744aea4153d05a500c3acf"
+        },
+        "project_finances": {
+            "rows": 1,
+            "columns": [
+                "id",
+                "project_id",
+                "estimated_cost",
+                "subtotal",
+                "gst_amount",
+                "total_amount",
+                "marketing_budget",
+                "overhead_budget",
+                "created_by",
+                "approved_by",
+                "approved_at",
+                "status",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "7cd8b256a21a55264beb30954c8f65a281edd60369589d826d98221440c3a501"
+        },
+        "project_reports": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "project_id",
+                "report_title",
+                "report_file",
+                "uploaded_by",
+                "upload_date"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "project_student": {
+            "rows": 19,
+            "columns": [
+                "id",
+                "project_id",
+                "student_id",
+                "role",
+                "assigned_date",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "6e82048e9796993cc24e059a79640000925c50162f997bb0a1075050db4c1038"
+        },
+        "requirement_changes": {
+            "rows": 1,
+            "columns": [
+                "id",
+                "client_requirement_id",
+                "project_id",
+                "previous_description",
+                "new_description",
+                "change_description",
+                "reason",
+                "previous_document_path",
+                "new_document_path",
+                "requested_by",
+                "status",
+                "approved_by",
+                "approved_at",
+                "changed_on",
+                "created_at",
+                "updated_at",
+                "previous_value",
+                "updated_value",
+                "changed_by"
+            ],
+            "fingerprint": "ab7f7e5ee263de849d13a35c82026882bac8efc84d6ceaca852382c790de8fe7"
+        },
+        "ssl_renewal_history": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "hosting_charge_id",
+                "renewal_date",
+                "previous_expiry_date",
+                "new_expiry_date",
+                "renewal_amount",
+                "payment_reference",
+                "remarks",
+                "renewed_by",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "student_hourly_rate_history": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "old_rate",
+                "new_rate",
+                "updated_by",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "student_payments": {
+            "rows": 3,
+            "columns": [
+                "id",
+                "project_student_id",
+                "task_id",
+                "project_finance_id",
+                "designation",
+                "approved_hours",
+                "hourly_rate",
+                "amount",
+                "payment_period_start",
+                "payment_period_end",
+                "status",
+                "payment_date",
+                "payment_method",
+                "payment_reference",
+                "remarks",
+                "created_by",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e0d189e72cf7285f5e98be1401cadc61420729d0282174526dc031aab5bbda39"
+        },
+        "student_profiles": {
+            "rows": 11,
+            "columns": [
+                "id",
+                "student_id",
+                "course",
+                "batch",
+                "semester",
+                "designation",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "1a8849fe48580af6aacdcfc3649e5e6feb29a523cac4b3f01aedae760acd179e"
+        },
+        "student_reports": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "project_id",
+                "student_id",
+                "task_id",
+                "report_type",
+                "report_date",
+                "week_start",
+                "week_end",
+                "weekly_key",
+                "work_done",
+                "tasks_completed",
+                "hours_worked",
+                "report_file",
+                "approval_status",
+                "feedback",
+                "challenges",
+                "remarks",
+                "next_plan",
+                "submitted_at",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "student_roles": {
+            "rows": 4,
+            "columns": [
+                "id",
+                "student_id",
+                "role",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "310ef4973664cc52277cc977417b48952b6c38e3642d1e3ed41e3cc82976758d"
+        },
+        "student_work_logs": {
+            "rows": 0,
+            "columns": [
+                "id",
+                "project_student_id",
+                "task_id",
+                "work_date",
+                "hours_worked",
+                "description",
+                "rating",
+                "approval_status",
+                "approved_by",
+                "approved_at",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "tasks": {
+            "rows": 5,
+            "columns": [
+                "id",
+                "module_id",
+                "title",
+                "description",
+                "weight",
+                "assigned_to",
+                "github_repository_id",
+                "github_pr_url",
+                "status",
+                "rating",
+                "due_date",
+                "reviewed_by",
+                "reviewed_at",
+                "created_by",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "ac6e881dbb0bfd6511aff1e1e12691bbcd4e3aafb2e6c79607178f669c105a05"
+        },
+        "users": {
+            "rows": 24,
+            "columns": [
+                "id",
+                "name",
+                "email",
+                "password",
+                "phone",
+                "bio",
+                "location",
+                "avatar",
+                "department",
+                "profile_photo_path",
+                "role",
+                "status",
+                "permissions",
+                "created_at",
+                "updated_at"
+            ],
+            "fingerprint": "a419e495029a7631765d2cecbc80c6ae94b5abd000cab1888cd6aabfbdd910f3"
+        }
+    },
+    "foreign_keys": 103,
+    "migrations": {
+        "rows": 86,
+        "max_id": 86,
+        "max_batch": 26
+    },
+    "brand_kits": {
+        "1": "[1,2]",
+        "2": "[3,4,7,9,10]",
+        "3": "[8]",
+        "4": "[6]"
+    },
+    "reference_timestamp": {
+        "table": "audit_logs",
+        "id": 265,
+        "utc": "2026-12-06 11:48:10",
+        "ist": "2026-12-06 17:18:10"
+    }
+}
