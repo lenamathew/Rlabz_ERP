@@ -22,6 +22,12 @@ class JwtMiddleware
             return response()->json(['status' => 'Authorization Token not found'], 401);
         }
 
+        // Tokens are HMAC-signed with APP_KEY. With a missing/short key anyone could forge
+        // a valid signature, so refuse to authenticate at all until the server is configured.
+        if (strlen((string) config('app.key')) < 32) {
+            return response()->json(['error' => 'Server is not configured for authentication.'], 503);
+        }
+
         $parts = explode('.', $token);
         if (count($parts) === 3) {
             $signature = hash_hmac('sha256', $parts[0] . "." . $parts[1], config('app.key'), true);

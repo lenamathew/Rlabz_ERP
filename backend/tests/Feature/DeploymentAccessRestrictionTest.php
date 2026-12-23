@@ -138,6 +138,23 @@ class DeploymentAccessRestrictionTest extends TestCase
         $this->login($this->otherEmail)->assertStatus(403);
     }
 
+    public function test_missing_app_key_disables_login_and_rejects_tokens_signed_with_empty_key(): void
+    {
+        config(['access.allowed_login_emails' => [], 'access.restrict_logins' => false]);
+        $b64 = fn ($d) => str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($d));
+        $header = $b64(json_encode(['typ' => 'JWT', 'alg' => 'HS256']));
+        $payload = $b64(json_encode(['sub' => $this->userIds[0], 'role' => 'coordinator', 'permissions' => ['view-coordinator'], 'exp' => time() + 600]));
+        $forged = "$header.$payload." . $b64(hash_hmac('sha256', "$header.$payload", '', true));
+
+        config(['app.key' => '']);
+        $this->login($this->allowedEmail)->assertStatus(503);
+        $this->withHeader('Authorization', "Bearer $forged")->getJson('/api/coordinator/projects')->assertStatus(503);
+
+        // With a real key the same forged token is simply invalid.
+        config(['app.key' => 'base64:' . base64_encode(random_bytes(32))]);
+        $this->withHeader('Authorization', "Bearer $forged")->getJson('/api/coordinator/projects')->assertStatus(401);
+    }
+
     /**
      * The config file itself must fail closed in production when the variables are missing,
      * and keep today's open behaviour elsewhere.

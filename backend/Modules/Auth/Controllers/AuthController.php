@@ -56,6 +56,11 @@ class AuthController extends Controller
         $email = $request->input('email');
         $password = $request->input('password');
 
+        // Login tokens are signed with APP_KEY; never issue tokens with a missing/short key.
+        if (strlen((string) config('app.key')) < 32) {
+            return response()->json(['error' => 'Server is not configured for authentication.'], 503);
+        }
+
         if (!is_string($email) || $email === '' || !str_contains($email, '@rajagiri.edu')) {
             $this->recordFailedLogin(
                 $request,
