@@ -1,6 +1,7 @@
 import { authStore } from '@/core/stores/auth.js';
 import html2pdf from 'html2pdf.js';
 import { API_BASE } from '@/core/config/api.js';
+import { fetchCoordinatorSummary, summaryValue } from '../services/coordinatorSummary.js';
 
 function getAuthToken() {
   return authStore?.token || localStorage.getItem('token') || localStorage.getItem('access_token') || null;
@@ -34,17 +35,25 @@ async function fetchProjects() {
   const token = getAuthToken();
   if (!token) return [];
 
-  const resp = await fetch(`${API_BASE}/coordinator/projects`, {
-    headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-  });
+  // The endpoint is paginated; walk every page so the report list covers all
+  // projects (it previously showed only the newest 20).
+  const all = [];
+  for (let page = 1, lastPage = 1; page <= lastPage && page <= 100; page += 1) {
+    const resp = await fetch(`${API_BASE}/coordinator/projects?per_page=50&page=${page}`, {
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+    });
 
-  if (!resp.ok) return [];
-  const body = await resp.json().catch(() => ({}));
-  return Array.isArray(body?.data) ? body.data : [];
+    if (!resp.ok) break;
+    const body = await resp.json().catch(() => ({}));
+    if (!Array.isArray(body?.data)) break;
+    all.push(...body.data);
+    lastPage = Number(body?.pagination?.last_page) || 1;
+  }
+  return all;
 }
 
 async function fetchFinalDocuments() {
@@ -256,19 +265,19 @@ export function CoordinatorReports(route, router) {
         <div class="fin-kpi-strip">
           <div class="fin-kpi-card blue">
             <div class="kpi-label">Total Projects</div>
-            <div class="kpi-value" id="stat-total">0</div>
+            <div class="kpi-value" id="stat-total">—</div>
           </div>
           <div class="fin-kpi-card dark-green">
             <div class="kpi-label">Closed</div>
-            <div class="kpi-value" id="stat-closed">0</div>
+            <div class="kpi-value" id="stat-closed">—</div>
           </div>
           <div class="fin-kpi-card teal">
             <div class="kpi-label">In Progress</div>
-            <div class="kpi-value" id="stat-in-progress">0</div>
+            <div class="kpi-value" id="stat-in-progress">—</div>
           </div>
           <div class="fin-kpi-card warning">
             <div class="kpi-label">Proposed</div>
-            <div class="kpi-value" id="stat-proposed">0</div>
+            <div class="kpi-value" id="stat-proposed">—</div>
           </div>
         </div>
 
@@ -345,7 +354,6 @@ export function CoordinatorReports(route, router) {
     fetchProjects()
       .then((data) => {
         projects = data;
-        updateStats(projects);
         applyFiltersAndSort();
       })
       .catch((err) => {
@@ -353,6 +361,9 @@ export function CoordinatorReports(route, router) {
         const tbody = container.querySelector('#reports-table-body');
         if (tbody) tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:2rem;color:#b91c1c;">${loadError}</td></tr>`;
       });
+
+    // KPI cards: global totals from GET /api/coordinator/summary.
+    fetchCoordinatorSummary().then(updateStats);
 
     fetchFinalDocuments()
       .then((data) => {
@@ -382,11 +393,15 @@ export function CoordinatorReports(route, router) {
     });
   }
 
-  function updateStats(data) {
-    container.querySelector('#stat-total').textContent = data.length;
-    container.querySelector('#stat-closed').textContent = data.filter((p) => p.status === 'closed').length;
-    container.querySelector('#stat-in-progress').textContent = data.filter((p) => p.status === 'in_progress').length;
-    container.querySelector('#stat-proposed').textContent = data.filter((p) => p.status === 'proposed').length;
+  function updateStats(summary) {
+    const set = (selector, key) => {
+      const el = container.querySelector(selector);
+      if (el) el.textContent = summaryValue(summary, key);
+    };
+    set('#stat-total', 'total_projects');
+    set('#stat-closed', 'closed');
+    set('#stat-in-progress', 'in_progress');
+    set('#stat-proposed', 'proposed');
   }
 
   function renderReports(data) {

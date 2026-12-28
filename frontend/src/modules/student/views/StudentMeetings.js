@@ -4,6 +4,7 @@ import {
   ensureDataLoaded
 } from './studentStore.js';
 import { StudentSwal, showStudentSuccess } from '../studentAlerts.js';
+import { meetingNow } from '@/core/utils/meetingTime.js';
 import '../student.css';
 
 function ucfirst(str) {
@@ -47,7 +48,8 @@ export async function StudentMeetings(route, router) {
   const rawMeetings = getMeetings() || [];
 
   // Helper to get today's YYYY-MM-DD
-  const now = new Date();
+  // "Now"/"today" in the meeting time zone, the zone meeting times are stored in.
+  const now = meetingNow();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
   // 2. Normalize DB meetings

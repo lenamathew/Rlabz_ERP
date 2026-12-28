@@ -7,6 +7,7 @@ import {
   exportProjectHistoryToPDF,
   exportProjectHistoryToCSV,
 } from '../utils/projectDossierExport.js';
+import { fetchCoordinatorSummary, summaryValue, averageProgressNote } from '@/modules/coordinator/services/coordinatorSummary.js';
 
 export async function ProjectDashboard(route, router) {
   const container = document.createElement('div');
@@ -39,6 +40,9 @@ export async function ProjectDashboard(route, router) {
   const initialTab = (route && route.query && route.query.tab) || urlParams.get('tab') || 'all';
   let currentTab = ['proposals', 'active', 'all'].includes(initialTab.toLowerCase()) ? initialTab.toLowerCase() : 'all';
   let allProjects = [];
+  // Coordinator KPI cards: global totals from GET /api/coordinator/summary, kept
+  // separate from allProjects so search/status filters never change them.
+  let coordinatorSummary = null;
   let facultiesList = [];
   let searchQuery = (route && route.query && route.query.search) || urlParams.get('search') || '';
   let statusFilter = 'all';
@@ -137,9 +141,13 @@ export async function ProjectDashboard(route, router) {
 
     const reloadProjects = async () => {
       const token = localStorage.getItem('token');
-      const response = await fetch(`${API_BASE}/projects`, {
-        headers: { Authorization: 'Bearer ' + token },
-      });
+      const [response, summary] = await Promise.all([
+        fetch(`${API_BASE}/projects`, {
+          headers: { Authorization: 'Bearer ' + token },
+        }),
+        showCoordinatorKpis ? fetchCoordinatorSummary() : Promise.resolve(null),
+      ]);
+      if (showCoordinatorKpis) coordinatorSummary = summary;
       const data = await response.json();
       if (data.status === 'success') {
         allProjects = data.data || [];
@@ -972,30 +980,27 @@ export async function ProjectDashboard(route, router) {
       const filteredAll = applyFiltersAndSort(allProjects);
       const kpiStrip = container.querySelector('#coordinator-kpi-strip');
       if (kpiStrip && showCoordinatorKpis) {
-        const totalCount = filteredAll.length;
-        const inProgressCount = filteredAll.filter(p => (p.status || '').toLowerCase() === 'in_progress').length;
-        const urgentCount = filteredAll.filter(p => (p.priority || '').toLowerCase() === 'urgent').length;
-        const avgProgress = totalCount > 0
-          ? Math.round(filteredAll.reduce((sum, p) => sum + computeProgress(p), 0) / totalCount)
-          : 0;
+        // Global totals (all projects), identical to Coordinator Overview and Reports;
+        // the search box and status filter only narrow the list below.
         kpiStrip.className = 'fin-kpi-strip';
         kpiStrip.style.cssText = 'margin-bottom:1.25rem;';
         kpiStrip.innerHTML = `
           <div class="fin-kpi-card blue">
             <div class="kpi-label">Total Projects</div>
-            <div class="kpi-value">${totalCount}</div>
+            <div class="kpi-value">${summaryValue(coordinatorSummary, 'total_projects')}</div>
           </div>
           <div class="fin-kpi-card teal">
             <div class="kpi-label">In Progress</div>
-            <div class="kpi-value">${inProgressCount}</div>
+            <div class="kpi-value">${summaryValue(coordinatorSummary, 'in_progress')}</div>
           </div>
           <div class="fin-kpi-card danger">
-            <div class="kpi-label">Urgent</div>
-            <div class="kpi-value">${urgentCount}</div>
+            <div class="kpi-label">Urgent (Open)</div>
+            <div class="kpi-value">${summaryValue(coordinatorSummary, 'urgent_open')}</div>
           </div>
-          <div class="fin-kpi-card dark-green">
+          <div class="fin-kpi-card dark-green" title="${escapeHtml(averageProgressNote(coordinatorSummary))}">
             <div class="kpi-label">Average Progress</div>
-            <div class="kpi-value">${avgProgress}%</div>
+            <div class="kpi-value">${summaryValue(coordinatorSummary, 'average_progress', '%')}</div>
+            <div style="font-size:0.72rem; opacity:0.8; margin-top:0.2rem;">${escapeHtml(averageProgressNote(coordinatorSummary))}</div>
           </div>
         `;
       }
@@ -1120,9 +1125,13 @@ export async function ProjectDashboard(route, router) {
 
   try {
     const token = localStorage.getItem('token');
-    const response = await fetch(`${API_BASE}/projects`, {
-      headers: { Authorization: 'Bearer ' + token },
-    });
+    const [response, summary] = await Promise.all([
+      fetch(`${API_BASE}/projects`, {
+        headers: { Authorization: 'Bearer ' + token },
+      }),
+      showCoordinatorKpis ? fetchCoordinatorSummary() : Promise.resolve(null),
+    ]);
+    coordinatorSummary = summary;
     const data = await response.json();
     if (data.status === 'success') {
       allProjects = data.data || [];

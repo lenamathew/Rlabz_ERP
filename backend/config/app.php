@@ -72,6 +72,13 @@ return [
     'timezone' => 'UTC',
 
     /*
+    | Meeting times (meetings.scheduled_at) are stored as the wall-clock time the
+    | Coordinator entered, without a zone. "Is this meeting time in the future?"
+    | checks compare against the current time in this zone.
+    */
+    'meeting_timezone' => env('APP_MEETING_TIMEZONE', 'Asia/Kolkata'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
     |--------------------------------------------------------------------------

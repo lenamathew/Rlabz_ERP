@@ -6,6 +6,8 @@ use Modules\Coordinator\Http\Middleware\CoordinatorAccessMiddleware;
 
 Route::group(['prefix' => 'coordinator', 'middleware' => ['auth.jwt']], function () {
     // Read endpoints
+    Route::get('/summary', [CoordinatorController::class, 'summary'])
+        ->middleware(CoordinatorAccessMiddleware::class . ':view-coordinator,project.view_global,view-projects');
     Route::get('/projects', [CoordinatorController::class, 'index'])
         ->middleware(CoordinatorAccessMiddleware::class . ':view-coordinator,view-certificates,project.view_global,view-projects');
     Route::get('/projects/{project}', [CoordinatorController::class, 'show'])
@@ -64,6 +66,8 @@ Route::group(['prefix' => 'coordinator', 'middleware' => ['auth.jwt']], function
     Route::post('/meetings', [CoordinatorController::class, 'storeMeeting'])
         ->middleware(CoordinatorAccessMiddleware::class . ':view-coordinator');
     Route::post('/meetings/{id}/status', [CoordinatorController::class, 'updateMeetingStatus'])
+        ->middleware(CoordinatorAccessMiddleware::class . ':view-coordinator');
+    Route::post('/meetings/{id}/postpone', [CoordinatorController::class, 'postponeMeeting'])
         ->middleware(CoordinatorAccessMiddleware::class . ':view-coordinator');
     Route::post('/reports/{id}/review', [CoordinatorController::class, 'reviewReport'])
         ->middleware(CoordinatorAccessMiddleware::class . ':view-coordinator');

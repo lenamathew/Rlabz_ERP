@@ -1,5 +1,6 @@
 import { authStore } from '@/core/stores/auth.js';
 import { API_BASE } from '@/core/config/api.js';
+import { meetingNow, meetingToday, parseMeetingWallClock } from '@/core/utils/meetingTime.js';
 
 function getAuthToken() {
   return authStore?.token || localStorage.getItem('token') || localStorage.getItem('access_token') || null;
@@ -48,13 +49,37 @@ function parseMeetingDateOnly(dateStr) {
   return new Date(year, month, day);
 }
 
-function isPastScheduledMeeting(meeting) {
-  if (String(meeting.status || '').toLowerCase() !== 'scheduled') return false;
-  const meetingDate = parseMeetingDateOnly(meeting.date);
-  if (!meetingDate) return false;
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  return meetingDate < todayStart;
+// "YYYY-MM-DD HH:MM:SS" (meetings API `scheduled_at`, the wall-clock time the
+// meeting was entered with) -> Date with those local fields, comparable with
+// meetingNow(). Falls back to the formatted date only (midnight) if an older API
+// response has no scheduled_at.
+function getScheduledAt(meeting) {
+  return parseMeetingWallClock(meeting?.scheduled_at) || parseMeetingDateOnly(meeting?.date);
+}
+
+function isScheduled(meeting) {
+  return String(meeting.status || '').toLowerCase() === 'scheduled';
+}
+
+// Minutes Pending: still 'scheduled' but its scheduled date/time has already
+// passed, so minutes/outcome (or a cancellation) still need to be recorded.
+// Never true for a meeting whose time is still in the future.
+function isMinutesPendingMeeting(meeting, now = meetingNow()) {
+  if (!isScheduled(meeting)) return false;
+  const at = getScheduledAt(meeting);
+  return Boolean(at) && at <= now;
+}
+
+// Upcoming: 'scheduled' and its date/time is still in the future.
+function isUpcomingMeeting(meeting, now = meetingNow()) {
+  if (!isScheduled(meeting)) return false;
+  const at = getScheduledAt(meeting);
+  return Boolean(at) && at > now;
+}
+
+function toDateInputValue(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 async function apiRequest(path, options = {}) {
@@ -100,7 +125,7 @@ export async function CoordinatorMeetings(route, router) {
   const container = document.createElement('div');
   container.className = 'coordinator-dashboard';
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = meetingToday();
 
   let meetings = [];
   let projects = [];
@@ -123,9 +148,10 @@ export async function CoordinatorMeetings(route, router) {
   }
 
   // ---- UI state ----
-  let activeTab = 'schedule'; // 'schedule' | 'past'
+  let activeTab = 'schedule'; // 'schedule' | 'upcoming' | 'past'
   let expandedPendingId = null; // meeting id whose "Add Minutes & Outcome" form is open
   let expandedEditId = null; // meeting id whose "Edit Minutes & Outcome" form is open
+  let expandedPostponeId = null; // meeting id whose "Postpone Meeting" form is open
   let banner = null; // { type: 'success' | 'error', message }
 
   function renderBanner() {
@@ -138,16 +164,119 @@ export async function CoordinatorMeetings(route, router) {
     `;
   }
 
-  function renderTabs(pendingCount) {
+  function renderTabs(pendingCount, upcomingCount) {
     return `
       <div style="display:flex; gap:1rem; border-bottom:1px solid #e5e7eb; margin-bottom:1.5rem;">
         <button type="button" class="coordinator-meeting-tab" data-tab="schedule" style="background:none; border:none; padding:0.6rem 1.1rem; font-weight:700; font-size:0.9rem; cursor:pointer; border-bottom:2px solid ${activeTab === 'schedule' ? '#2563eb' : 'transparent'}; color:${activeTab === 'schedule' ? '#2563eb' : '#6b7280'};">
           Schedule Meeting
         </button>
+        <button type="button" class="coordinator-meeting-tab" data-tab="upcoming" style="background:none; border:none; padding:0.6rem 1.1rem; font-weight:700; font-size:0.9rem; cursor:pointer; border-bottom:2px solid ${activeTab === 'upcoming' ? '#2563eb' : 'transparent'}; color:${activeTab === 'upcoming' ? '#2563eb' : '#6b7280'}; display:inline-flex; align-items:center; gap:0.5rem;">
+          Upcoming Meetings
+          ${upcomingCount > 0 ? `<span style="background:#eff6ff; color:#2563eb; border-radius:12px; padding:0.15rem 0.55rem; font-size:0.72rem; font-weight:700;">${upcomingCount}</span>` : ''}
+        </button>
         <button type="button" class="coordinator-meeting-tab" data-tab="past" style="background:none; border:none; padding:0.6rem 1.1rem; font-weight:700; font-size:0.9rem; cursor:pointer; border-bottom:2px solid ${activeTab === 'past' ? '#2563eb' : 'transparent'}; color:${activeTab === 'past' ? '#2563eb' : '#6b7280'}; display:inline-flex; align-items:center; gap:0.5rem;">
           Past Meetings
-          ${pendingCount > 0 ? `<span style="background:#fef2f2; color:#dc2626; border-radius:12px; padding:0.15rem 0.55rem; font-size:0.72rem; font-weight:700;">${pendingCount} Pending</span>` : ''}
+          ${pendingCount > 0 ? `<span style="background:#fef2f2; color:#dc2626; border-radius:12px; padding:0.15rem 0.55rem; font-size:0.72rem; font-weight:700;">${pendingCount} Minutes Pending</span>` : ''}
         </button>
+      </div>
+    `;
+  }
+
+  // "Rescheduled" note shown on any meeting that has been postponed at least once.
+  function renderRescheduleInfo(meeting) {
+    if (!meeting.is_rescheduled) return '';
+    const times = Number(meeting.reschedule_count) || 1;
+    return `
+      <div style="margin-top:0.25rem; padding:0.5rem 0.75rem; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; color:#92400e;">
+        <strong>Rescheduled${times > 1 ? ` ${times} times` : ''}.</strong>
+        Originally: <span style="text-decoration:line-through;">${escapeHtml(meeting.original_date)} at ${escapeHtml(meeting.original_time)}</span>
+        → Now: <strong>${escapeHtml(meeting.date)} at ${escapeHtml(meeting.time)}</strong>
+        ${meeting.last_postpone_reason ? `<br><span>Reason: ${escapeHtml(meeting.last_postpone_reason)}</span>` : ''}
+      </div>
+    `;
+  }
+
+  function renderPostponeForm(meeting) {
+    const current = getScheduledAt(meeting);
+    const today = meetingNow();
+    // Default suggestion: one day after the current time (or tomorrow if already past).
+    const base = current && current > today ? current : today;
+    const suggested = new Date(base.getTime() + 24 * 60 * 60 * 1000);
+    const suggestedTime = current
+      ? `${String(current.getHours()).padStart(2, '0')}:${String(current.getMinutes()).padStart(2, '0')}`
+      : '10:00';
+    return `
+      <form class="postpone-form" data-id="${meeting.id}" style="margin-top: 1rem; padding: 1rem; background: var(--bg-canvas-light); border: 1px solid #e5e7eb; border-radius: 8px;">
+        <div class="coordinator-form-grid">
+          <div class="coordinator-form-group">
+            <label>New Date *</label>
+            <input type="date" class="postpone-date" min="${toDateInputValue(today)}" value="${toDateInputValue(suggested)}" required>
+          </div>
+          <div class="coordinator-form-group">
+            <label>New Time *</label>
+            <input type="time" class="postpone-time" value="${suggestedTime}" required>
+          </div>
+          <div class="coordinator-form-group full-width">
+            <label>Reason (optional)</label>
+            <textarea class="postpone-reason" rows="2" maxlength="1000" placeholder="e.g. Client requested a later date"></textarea>
+          </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:0.6rem; margin-top:0.5rem;">
+          <button type="button" class="coordinator-secondary-btn postpone-form-cancel" data-id="${meeting.id}">Cancel</button>
+          <button type="submit" class="coordinator-primary-btn">Postpone Meeting</button>
+        </div>
+      </form>
+    `;
+  }
+
+  function renderUpcomingCard(meeting) {
+    const isPostponing = expandedPostponeId === meeting.id;
+    return `
+      <div class="coordinator-panel" style="border-left: 4px solid #2563eb; margin-bottom: 1.1rem;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; flex-wrap:wrap;">
+          <div>
+            <strong style="font-size:1.02rem; color:#111827; display:block;">${escapeHtml(meeting.title)}</strong>
+            <span style="font-size:0.85rem; color:#2563eb; font-weight:600;">Project: ${meeting.project ? escapeHtml(meeting.project) : 'No project'}</span>
+          </div>
+          <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+            ${meeting.is_rescheduled ? '<span class="project-status" style="background:#fffbeb; color:#b45309;">Rescheduled</span>' : ''}
+            <span class="project-status" style="background:#eff6ff; color:#2563eb;">Scheduled</span>
+          </div>
+        </div>
+
+        <div style="margin-top:0.75rem; font-size:0.85rem; color:#4b5563; display:flex; flex-direction:column; gap:0.35rem;">
+          <div>Scheduled: <strong style="color:#111827;">${escapeHtml(meeting.date)} at ${escapeHtml(meeting.time)}</strong></div>
+          ${renderRescheduleInfo(meeting)}
+          ${meeting.meeting_type ? `<div>Type: <strong style="color:#111827;">${escapeHtml(meeting.meeting_type)}</strong></div>` : ''}
+          ${meeting.mode ? `<div>Mode: <strong style="color:#111827;">${escapeHtml(meeting.mode)}</strong></div>` : ''}
+          ${meeting.location ? `<div>Venue: <strong style="color:#111827;">${escapeHtml(meeting.location)}</strong></div>` : ''}
+          ${isHttpUrl(meeting.meeting_link) ? `<div>Meeting Link: ${renderMeetingLink(meeting.meeting_link)}</div>` : ''}
+          ${meeting.agenda ? `<div style="margin-top:0.25rem; padding:0.5rem 0.75rem; background:var(--bg-canvas-light); border:1px solid #e5e7eb; border-radius:6px;"><strong>Agenda:</strong> ${escapeHtml(meeting.agenda)}</div>` : ''}
+        </div>
+
+        <div style="margin-top:1rem; padding-top:0.85rem; border-top:1px dashed #e5e7eb; display:flex; justify-content:flex-end; gap:0.6rem;">
+          <button type="button" class="coordinator-secondary-btn btn-toggle-postpone-form" data-id="${meeting.id}">
+            ${isPostponing ? 'Hide Form' : 'Postpone Meeting'}
+          </button>
+        </div>
+
+        ${isPostponing ? renderPostponeForm(meeting) : ''}
+      </div>
+    `;
+  }
+
+  function renderUpcomingTab(upcomingMeetings) {
+    return `
+      <div>
+        <h2 style="margin:0 0 0.35rem; font-size:1.1rem; color:#111827;">Upcoming Meetings (${upcomingMeetings.length})</h2>
+        <p style="margin:0 0 1rem; font-size:0.85rem; color:#6b7280;">
+          Scheduled meetings whose date and time are still in the future, soonest first. Use <strong>Postpone Meeting</strong> to move one to a later date and time.
+        </p>
+        ${upcomingMeetings.length === 0 ? `
+          <div class="coordinator-panel" style="text-align:center; color:#6b7280; padding:2rem;">
+            No upcoming meetings are scheduled.
+          </div>
+        ` : upcomingMeetings.map(renderUpcomingCard).join('')}
       </div>
     `;
   }
@@ -254,6 +383,7 @@ export async function CoordinatorMeetings(route, router) {
 
   function renderPendingCard(meeting) {
     const isExpanded = expandedPendingId === meeting.id;
+    const isPostponing = expandedPostponeId === meeting.id;
     return `
       <div class="coordinator-panel" style="border-left: 4px solid #dc2626; margin-bottom: 1.1rem;">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; flex-wrap:wrap;">
@@ -266,6 +396,7 @@ export async function CoordinatorMeetings(route, router) {
 
         <div style="margin-top:0.75rem; font-size:0.85rem; color:#4b5563; display:flex; flex-direction:column; gap:0.35rem;">
           <div>Scheduled: <strong style="color:#111827;">${escapeHtml(meeting.date)} at ${escapeHtml(meeting.time)}</strong> <span style="color:#dc2626; font-weight:600;">(date passed)</span></div>
+          ${renderRescheduleInfo(meeting)}
           ${meeting.meeting_type ? `<div>Type: <strong style="color:#111827;">${escapeHtml(meeting.meeting_type)}</strong></div>` : ''}
           ${meeting.mode ? `<div>Mode: <strong style="color:#111827;">${escapeHtml(meeting.mode)}</strong></div>` : ''}
           ${meeting.location ? `<div>Venue: <strong style="color:#111827;">${escapeHtml(meeting.location)}</strong></div>` : ''}
@@ -279,6 +410,9 @@ export async function CoordinatorMeetings(route, router) {
             <button type="button" class="coordinator-primary-btn btn-toggle-pending-form" data-id="${meeting.id}">
               ${isExpanded ? 'Hide Form' : 'Add Minutes & Outcome'}
             </button>
+            <button type="button" class="coordinator-secondary-btn btn-toggle-postpone-form" data-id="${meeting.id}">
+              ${isPostponing ? 'Hide Postpone' : 'Postpone Meeting'}
+            </button>
             <button type="button" class="coordinator-secondary-btn btn-mark-cancelled" data-id="${meeting.id}" style="color:#dc2626;">
               Mark Cancelled
             </button>
@@ -286,6 +420,7 @@ export async function CoordinatorMeetings(route, router) {
         </div>
 
         ${isExpanded ? renderMinutesForm(meeting.id) : ''}
+        ${isPostponing ? renderPostponeForm(meeting) : ''}
       </div>
     `;
   }
@@ -327,7 +462,7 @@ export async function CoordinatorMeetings(route, router) {
       <div>
         <h2 style="margin:0 0 0.35rem; font-size:1.1rem; color:#111827;">Past Meetings Awaiting Minutes &amp; Outcome (${pendingMeetings.length})</h2>
         <p style="margin:0 0 1rem; font-size:0.85rem; color:#6b7280;">
-          These meetings' scheduled dates have passed while still marked <strong>scheduled</strong>. Mark them completed (with minutes and decisions) or cancelled.
+          <strong>Minutes Pending:</strong> these meetings' scheduled date and time have passed while still marked <strong>scheduled</strong>. Mark them completed (with minutes and decisions), cancelled, or postpone them to a new date.
         </p>
 
         ${pendingMeetings.length === 0 ? `
@@ -370,7 +505,11 @@ export async function CoordinatorMeetings(route, router) {
   }
 
   function render() {
-    const pendingMeetings = meetings.filter(isPastScheduledMeeting);
+    const now = meetingNow();
+    const pendingMeetings = meetings.filter((m) => isMinutesPendingMeeting(m, now));
+    const upcomingMeetings = meetings
+      .filter((m) => isUpcomingMeeting(m, now))
+      .sort((a, b) => getScheduledAt(a) - getScheduledAt(b));
     const completedMeetings = meetings.filter((m) => String(m.status || '').toLowerCase() === 'completed');
 
     container.innerHTML = `
@@ -382,11 +521,13 @@ export async function CoordinatorMeetings(route, router) {
         <span class="coordinator-role-badge">Co-ordinator</span>
       </div>
 
-      ${renderTabs(pendingMeetings.length)}
+      ${renderTabs(pendingMeetings.length, upcomingMeetings.length)}
       ${renderBanner()}
 
       <div id="meetings-tab-content">
-        ${activeTab === 'schedule' ? renderScheduleTab() : renderPastTab(pendingMeetings, completedMeetings)}
+        ${activeTab === 'schedule'
+          ? renderScheduleTab()
+          : (activeTab === 'upcoming' ? renderUpcomingTab(upcomingMeetings) : renderPastTab(pendingMeetings, completedMeetings))}
       </div>
     `;
 
@@ -407,6 +548,7 @@ export async function CoordinatorMeetings(route, router) {
         activeTab = btn.dataset.tab;
         expandedPendingId = null;
         expandedEditId = null;
+        expandedPostponeId = null;
         banner = null;
         render();
       });
@@ -581,6 +723,78 @@ export async function CoordinatorMeetings(route, router) {
         expandedPendingId = null;
         expandedEditId = null;
         render();
+      });
+    });
+
+    // Postpone: toggle form (Upcoming and Minutes Pending cards)
+    container.querySelectorAll('.btn-toggle-postpone-form').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = parseInt(btn.dataset.id, 10);
+        expandedPostponeId = expandedPostponeId === id ? null : id;
+        expandedPendingId = null;
+        render();
+      });
+    });
+
+    container.querySelectorAll('.postpone-form-cancel').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        expandedPostponeId = null;
+        render();
+      });
+    });
+
+    container.querySelectorAll('.postpone-form').forEach((form) => {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = parseInt(form.dataset.id, 10);
+        const meeting = meetings.find((m) => Number(m.id) === id);
+        const date = form.querySelector('.postpone-date').value;
+        const time = form.querySelector('.postpone-time').value;
+        const reason = form.querySelector('.postpone-reason').value.trim();
+        const timeInput = form.querySelector('.postpone-time');
+
+        // Same rules as the server: the new time must be in the future and later
+        // than the meeting's current time. The server re-checks both.
+        const [y, mo, d] = date.split('-').map(Number);
+        const [h, mi] = time.split(':').map(Number);
+        const newAt = new Date(y, (mo || 1) - 1, d || 1, h || 0, mi || 0);
+        const currentAt = meeting ? getScheduledAt(meeting) : null;
+        let problem = '';
+        if (!date || !time || Number.isNaN(newAt.getTime())) problem = 'Please choose a new date and time.';
+        else if (newAt <= meetingNow()) problem = 'The new date and time must be in the future.';
+        else if (currentAt && newAt <= currentAt) problem = 'The new date and time must be later than the current scheduled time.';
+        if (problem) {
+          timeInput.setCustomValidity(problem);
+          timeInput.reportValidity();
+          timeInput.addEventListener('input', () => timeInput.setCustomValidity(''), { once: true });
+          form.querySelector('.postpone-date').addEventListener('input', () => timeInput.setCustomValidity(''), { once: true });
+          return;
+        }
+
+        const submitBtn = form.querySelector('button[type="submit"]');
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Postponing...';
+
+        try {
+          const { ok, body } = await apiRequest(`/coordinator/meetings/${id}/postpone`, {
+            method: 'POST',
+            body: JSON.stringify({ date, time, reason: reason || null }),
+          });
+
+          if (ok) {
+            await refreshMeetings();
+            expandedPostponeId = null;
+            activeTab = 'upcoming';
+            setBanner('success', `Meeting "${meeting?.title || ''}" postponed to ${body?.data?.date || date} at ${body?.data?.time || time}.`);
+          } else {
+            const fieldError = body?.errors ? Object.values(body.errors).flat()[0] : null;
+            setBanner('error', fieldError || body.error || body.message || 'Failed to postpone meeting.');
+          }
+        } catch (err) {
+          setBanner('error', err.message || 'Failed to postpone meeting.');
+        } finally {
+          render();
+        }
       });
     });
   }

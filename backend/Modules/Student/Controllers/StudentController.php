@@ -2,6 +2,7 @@
 
 namespace Modules\Student\Controllers;
 
+use App\Support\MeetingTime;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
@@ -2261,6 +2262,7 @@ class StudentController extends Controller
             });
 
         // 4. Upcoming Meetings (Scheduled by Faculty / Coordinator for student's projects)
+        $meetingGraceStart = MeetingTime::now()->subDay()->format('Y-m-d H:i:s');
         $meetings = DB::table('meetings')
             ->join('projects', 'projects.id', '=', 'meetings.project_id')
             ->leftJoin('users as creator', 'creator.id', '=', 'meetings.created_by')
@@ -2278,12 +2280,14 @@ class StudentController extends Controller
             )
             ->orderBy('meetings.scheduled_at', 'asc')
             ->get()
-            ->map(function ($m) {
+            ->map(function ($m) use ($meetingGraceStart) {
                 $timestamp = strtotime($m->scheduled_at);
                 $rawStatus = strtolower(trim($m->status ?: 'scheduled'));
                 $isCompleted = ($rawStatus === 'completed');
                 $isCancelled = ($rawStatus === 'cancelled');
-                $isUpcoming = $timestamp ? ($timestamp >= (time() - 86400)) : true;
+                // Upcoming = scheduled within the last 24 hours or later, measured
+                // against the current time in the meeting time zone (not UTC).
+                $isUpcoming = $m->scheduled_at ? ($m->scheduled_at >= $meetingGraceStart) : true;
 
                 return [
                     'id' => $m->id,
@@ -2565,6 +2569,9 @@ class StudentController extends Controller
 
         $events = [];
         $today = Carbon::today()->toDateString();
+        // Meetings are stored in the meeting time zone, so their overdue/upcoming
+        // checks use "today" in that zone (other event types keep $today).
+        $meetingToday = MeetingTime::todayString();
 
         // 2. Project Review Meetings & Evaluations
         if (!empty($allProjectIds)) {
@@ -2592,7 +2599,7 @@ class StudentController extends Controller
                 $time = Carbon::parse($m->scheduled_at)->format('h:i A');
                 $rawStatus = strtolower($m->status ?: 'scheduled');
                 $isCompleted = ($rawStatus === 'completed');
-                $isOverdue = (!$isCompleted && $date < $today);
+                $isOverdue = (!$isCompleted && $date < $meetingToday);
 
                 // Fetch meeting notes from meeting_notes table
                 $notesRecord = DB::table('meeting_notes')
@@ -2636,7 +2643,7 @@ class StudentController extends Controller
                     'raw_status' => $rawStatus,
                     'is_completed' => $isCompleted,
                     'is_overdue' => $isOverdue,
-                    'is_upcoming' => (!$isCompleted && $date >= $today),
+                    'is_upcoming' => (!$isCompleted && $date >= $meetingToday),
                     'location' => $m->location ?: 'Google Meet',
                     'meeting_link' => $m->meeting_link,
                     'meetingLink' => $m->meeting_link,

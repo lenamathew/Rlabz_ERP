@@ -1,6 +1,7 @@
 import '../faculty.css';
 import { showFacultySuccessPopup } from '../facultyPopup.js';
 import { API_BASE } from '@/core/config/api.js';
+import { meetingNow, meetingToday, hasMeetingPassed } from '@/core/utils/meetingTime.js';
 
 export function FacultyMeetings() {
     const container = document.createElement('div');
@@ -26,7 +27,8 @@ export function FacultyMeetings() {
     // Track which meeting currently has the inline "Enter Minutes" form expanded
     let expandedMeetingId = null;
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    // Today in the meeting time zone (toISOString() would give the UTC date).
+    const todayStr = meetingToday();
 
     function linkifyMinutes(text) {
         if (!text) return 'None recorded';
@@ -39,13 +41,11 @@ export function FacultyMeetings() {
     }
 
     function renderUI() {
-        const now = new Date();
+        const now = meetingNow();
 
         // Filter past meetings whose scheduled_at date is past AND whose minutes & decisions are NOT entered
         const pastPendingMeetings = meetings.filter(m => {
-            const dateStr = (m.scheduled_at || '').replace(' ', 'T');
-            const dateObj = new Date(dateStr);
-            const isDateOver = m.is_date_over || (!isNaN(dateObj) && dateObj <= now);
+            const isDateOver = m.is_date_over || hasMeetingPassed(m.scheduled_at, now);
             const hasNoNotes = !m.notes || !m.notes.minutes;
             const isNotCancelled = m.status !== 'cancelled';
             return isDateOver && hasNoNotes && isNotCancelled;

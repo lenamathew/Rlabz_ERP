@@ -2,6 +2,7 @@
 
 namespace Modules\Coordinator\Http\Controllers;
 
+use App\Support\MeetingTime;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
@@ -121,7 +122,12 @@ class CoordinatorController extends Controller
             'modules.students:id,name,email',
             'requirements',
             'closure',
-        ])->latest()->paginate($perPage);
+        ])
+            ->latest()
+            // Many projects share a created_at value; the id tie-breaker keeps page
+            // boundaries stable so walking every page never repeats or skips a project.
+            ->orderBy('id', 'desc')
+            ->paginate($perPage);
 
         $projects = collect($paginator->items());
         $projects->each(function (Project $project) {
@@ -137,6 +143,103 @@ class CoordinatorController extends Controller
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
             ]
+        ]);
+    }
+
+    /**
+     * GET /api/coordinator/summary — the single source of truth for the shared
+     * Coordinator dashboard cards (Overview, Reports and Projects page).
+     *
+     * Every figure is computed directly from the database over ALL projects, so it
+     * never depends on a paginated project list or on page-level search filters.
+     *
+     *   total_projects        COUNT(projects), every status
+     *   in_progress           status = 'in_progress'
+     *   proposed              status = 'proposed'
+     *   closed                status IN ('closed','completed') (the schema only has 'closed')
+     *   urgent_open           priority = 'urgent' AND status NOT IN ('closed','completed')
+     *   students_assigned     DISTINCT students linked to an in_progress project, either
+     *                         directly (project_student) or through one of its modules
+     *                         (module_student); a student on several projects counts once
+     *   average_progress      for each in_progress project: completed tasks / total tasks
+     *                         × 100 (0 when it has no tasks); mean of those percentages,
+     *                         rounded to the nearest whole number (0 when there are none)
+     *   in_progress_without_tasks  in_progress projects that have no tasks yet
+     */
+    public function summary(Request $request)
+    {
+        if (!$this->isAuthorized($request, ['view-coordinator', 'view-projects'])) {
+            return response()->json(['error' => 'Forbidden'], 403);
+        }
+
+        $closedStatuses = ['closed', 'completed'];
+
+        $statusCounts = DB::table('projects')
+            ->select('status', DB::raw('COUNT(*) as total'))
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $closed = 0;
+        foreach ($closedStatuses as $status) {
+            $closed += (int) ($statusCounts[$status] ?? 0);
+        }
+
+        $urgentOpen = DB::table('projects')
+            ->where('priority', 'urgent')
+            ->whereNotIn('status', $closedStatuses)
+            ->count();
+
+        $inProgressIds = DB::table('projects')->where('status', 'in_progress')->pluck('id');
+
+        $directStudents = DB::table('project_student')
+            ->whereIn('project_id', $inProgressIds)
+            ->pluck('student_id');
+        $moduleStudents = DB::table('module_student')
+            ->join('modules', 'modules.id', '=', 'module_student.module_id')
+            ->whereIn('modules.project_id', $inProgressIds)
+            ->pluck('module_student.student_id');
+        $studentsAssigned = $directStudents->merge($moduleStudents)
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->count();
+
+        $taskTotals = DB::table('tasks')
+            ->join('modules', 'modules.id', '=', 'tasks.module_id')
+            ->whereIn('modules.project_id', $inProgressIds)
+            ->groupBy('modules.project_id')
+            ->select(
+                'modules.project_id',
+                DB::raw('COUNT(tasks.id) as total_tasks'),
+                DB::raw("SUM(CASE WHEN tasks.status = 'completed' THEN 1 ELSE 0 END) as completed_tasks")
+            )
+            ->get()
+            ->keyBy('project_id');
+
+        $percentSum = 0.0;
+        $withoutTasks = 0;
+        foreach ($inProgressIds as $projectId) {
+            $row = $taskTotals->get($projectId);
+            $total = $row ? (int) $row->total_tasks : 0;
+            if ($total === 0) {
+                $withoutTasks++;
+                continue; // counts as 0%
+            }
+            $percentSum += ((int) $row->completed_tasks / $total) * 100;
+        }
+        $inProgressCount = $inProgressIds->count();
+        $averageProgress = $inProgressCount > 0 ? (int) round($percentSum / $inProgressCount) : 0;
+
+        return response()->json([
+            'data' => [
+                'total_projects' => (int) $statusCounts->sum(),
+                'in_progress' => $inProgressCount,
+                'proposed' => (int) ($statusCounts['proposed'] ?? 0),
+                'closed' => $closed,
+                'urgent_open' => $urgentOpen,
+                'students_assigned' => $studentsAssigned,
+                'average_progress' => $averageProgress,
+                'in_progress_without_tasks' => $withoutTasks,
+            ],
         ]);
     }
 
@@ -724,9 +827,26 @@ class CoordinatorController extends Controller
                 'meetings.status'
             )
             ->orderBy('meetings.scheduled_at', 'desc')
-            ->get()
-            ->map(function ($m) {
+            ->get();
+
+        // Postponement history, loaded in one query. Guarded so the list keeps
+        // working if this code is deployed before the migration has been run.
+        $reschedules = collect();
+        if ($meetings->isNotEmpty() && Schema::hasTable('meeting_reschedules')) {
+            $reschedules = DB::table('meeting_reschedules')
+                ->whereIn('meeting_id', $meetings->pluck('id'))
+                ->orderBy('id')
+                ->get()
+                ->groupBy('meeting_id');
+        }
+
+        $meetings = $meetings
+            ->map(function ($m) use ($reschedules) {
                 $dt = new \DateTime($m->scheduled_at);
+
+                $history = $reschedules->get($m->id, collect());
+                $original = $history->isNotEmpty() ? new \DateTime($history->first()->old_scheduled_at) : null;
+                $latest = $history->last();
 
                 $notes = null;
                 if (strtolower($m->status) === 'completed') {
@@ -753,10 +873,128 @@ class CoordinatorController extends Controller
                     'important_decisions' => $notes->important_decisions ?? null,
                     'uploaded_by' => $notes->uploaded_by ?? null,
                     'uploaded_on' => $notes->uploaded_on ?? null,
+                    // Unformatted wall-clock time, so the page can compare it with "now".
+                    'scheduled_at' => $dt->format('Y-m-d H:i:s'),
+                    'reschedule_count' => $history->count(),
+                    'is_rescheduled' => $history->isNotEmpty(),
+                    'original_date' => $original?->format('d M Y'),
+                    'original_time' => $original?->format('h:i A'),
+                    'last_postpone_reason' => $latest->reason ?? null,
                 ];
             });
 
         return response()->json(['data' => $meetings]);
+    }
+
+    /**
+     * POST /api/coordinator/meetings/{id}/postpone
+     *
+     * Moves a scheduled meeting to a later date/time. The meeting row is updated in
+     * place (same id, status stays 'scheduled'); the previous and new times, the
+     * optional reason and the Coordinator are recorded in meeting_reschedules.
+     * Invited participants are notified and an audit log entry is written.
+     */
+    public function postponeMeeting($id, Request $request)
+    {
+        if (!$this->isAuthorized($request, ['view-coordinator'])) {
+            return response()->json(['error' => 'Forbidden'], 403);
+        }
+
+        $validated = $request->validate([
+            'date' => 'required|date_format:Y-m-d',
+            'time' => 'required|date_format:H:i',
+            'reason' => 'nullable|string|max:1000',
+        ]);
+
+        $meeting = DB::table('meetings')->where('id', $id)->first();
+        if (!$meeting) {
+            return response()->json(['error' => 'Meeting not found.'], 404);
+        }
+        if (strtolower((string) $meeting->status) !== 'scheduled') {
+            return response()->json([
+                'error' => 'Only a scheduled meeting can be postponed (current status: ' . $meeting->status . ').',
+            ], 422);
+        }
+
+        $newAt = Carbon::createFromFormat('Y-m-d H:i', $validated['date'] . ' ' . $validated['time'], MeetingTime::zone())->startOfMinute();
+        $oldAt = MeetingTime::parse($meeting->scheduled_at);
+
+        if ($newAt->lessThanOrEqualTo(MeetingTime::now())) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'time' => 'The new date and time must be in the future.',
+            ]);
+        }
+        if ($newAt->lessThanOrEqualTo($oldAt)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'time' => 'The new date and time must be later than the current scheduled time.',
+            ]);
+        }
+
+        $reason = trim((string) ($validated['reason'] ?? ''));
+        $reason = $reason === '' ? null : $reason;
+        $userId = $this->currentUserId($request);
+        $oldValue = $oldAt->format('Y-m-d H:i:s');
+        $newValue = $newAt->format('Y-m-d H:i:s');
+
+        DB::transaction(function () use ($meeting, $reason, $userId, $oldValue, $newValue, $oldAt, $newAt) {
+            DB::table('meeting_reschedules')->insert([
+                'meeting_id' => $meeting->id,
+                'old_scheduled_at' => $oldValue,
+                'new_scheduled_at' => $newValue,
+                'reason' => $reason,
+                'rescheduled_by' => $userId,
+                'created_at' => now(),
+            ]);
+
+            DB::table('meetings')->where('id', $meeting->id)->update([
+                'scheduled_at' => $newValue,
+                'updated_at' => now(),
+            ]);
+
+            $from = $oldAt->format('M j, Y g:i A');
+            $to = $newAt->format('M j, Y g:i A');
+            $message = "Meeting '{$meeting->title}' has been postponed from {$from} to {$to}."
+                . ($reason ? " Reason: {$reason}" : '');
+
+            $participantIds = DB::table('meeting_participants')
+                ->where('meeting_id', $meeting->id)
+                ->pluck('user_id')
+                ->unique();
+            foreach ($participantIds as $participantId) {
+                DB::table('notifications')->insert([
+                    'user_id' => $participantId,
+                    'project_id' => $meeting->project_id,
+                    'type' => 'meeting_rescheduled',
+                    'message' => $message,
+                    'is_read' => 0,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+
+            if ($userId) {
+                DB::table('audit_logs')->insert([
+                    'user_id' => $userId,
+                    'action' => 'Meeting Postponed',
+                    'description' => "Meeting \"{$meeting->title}\" (ID: {$meeting->id}) postponed by Coordinator from {$from} to {$to}."
+                        . ($reason ? " Reason: {$reason}" : ''),
+                    'created_at' => now(),
+                ]);
+            }
+        });
+
+        return response()->json([
+            'message' => 'Meeting postponed successfully.',
+            'data' => [
+                'id' => $meeting->id,
+                'status' => 'Scheduled',
+                'scheduled_at' => $newValue,
+                'date' => $newAt->format('d M Y'),
+                'time' => $newAt->format('h:i A'),
+                'previous_scheduled_at' => $oldValue,
+                'reason' => $reason,
+            ],
+        ]);
     }
 
     public function storeMeeting(Request $request)

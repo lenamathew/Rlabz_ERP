@@ -1,4 +1,5 @@
 import { renderStudentSidebar } from './StudentSidebar.js';
+import { meetingNow, parseMeetingWallClock } from '@/core/utils/meetingTime.js';
 import {
   fetchLiveDashboard,
   getDashboardData,
@@ -97,12 +98,16 @@ export async function StudentDashboard(route, router) {
       : (getMeetings() || []);
 
     // Filter strictly for UPCOMING meetings from today onwards
-    const now = new Date();
+    // "Today" in the meeting time zone; scheduled_at is a wall-clock value in that
+    // zone, so it is parsed field-by-field to stay comparable in any browser.
+    const now = meetingNow();
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 
     function getMeetingTime(m) {
       if (!m) return 0;
       if (m.scheduled_at) {
+        const wall = parseMeetingWallClock(m.scheduled_at);
+        if (wall) return wall.getTime();
         const t = new Date(m.scheduled_at).getTime();
         if (!isNaN(t)) return t;
       }

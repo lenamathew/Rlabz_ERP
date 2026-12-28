@@ -2,6 +2,7 @@
 
 namespace Modules\Faculty\Http\Controllers;
 
+use App\Support\MeetingTime;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
@@ -128,9 +129,10 @@ class FacultyController extends Controller
 
         $participantMeetingIds = DB::table('meeting_participants')->where('user_id', $facultyId)->pluck('meeting_id');
 
-        // Meetings today for logged in faculty
-        $todayStart = date('Y-m-d 00:00:00');
-        $todayEnd = date('Y-m-d 23:59:59');
+        // Meetings today for logged in faculty ("today" and "now" are taken in the
+        // meeting time zone — see App\Support\MeetingTime — not in the app's UTC).
+        $todayStart = MeetingTime::todayStartString();
+        $todayEnd = MeetingTime::todayEndString();
         $meetingsTodayCount = DB::table('meetings')
             ->where('status', '!=', 'cancelled')
             ->where(function ($q) use ($facultyProjectIds, $facultyId, $participantMeetingIds, $projectIds) {
@@ -148,7 +150,7 @@ class FacultyController extends Controller
             ->count();
 
         // Upcoming meetings for logged in faculty
-        $nowStr = date('Y-m-d H:i:s');
+        $nowStr = MeetingTime::nowString();
         $upcomingMeetings = DB::table('meetings')
             ->join('projects', 'projects.id', '=', 'meetings.project_id')
             ->where('meetings.status', '!=', 'cancelled')
@@ -163,10 +165,7 @@ class FacultyController extends Controller
                     $q->orWhereIn('meetings.id', $participantMeetingIds);
                 }
             })
-            ->where(function ($q) use ($nowStr) {
-                $q->where('meetings.scheduled_at', '>=', now())
-                  ->orWhere('meetings.scheduled_at', '>=', $nowStr);
-            })
+            ->where('meetings.scheduled_at', '>', $nowStr)
             ->select('meetings.id', 'meetings.title', 'meetings.scheduled_at', 'meetings.location', 'meetings.meeting_link', 'projects.title as project_name')
             ->orderBy('meetings.scheduled_at', 'asc')
             ->limit(5)
@@ -175,7 +174,7 @@ class FacultyController extends Controller
         // Past meetings pending notes
         $pastMeetingsPendingCount = DB::table('meetings')
             ->whereIn('project_id', $projectIds)
-            ->where('scheduled_at', '<', now())
+            ->where('scheduled_at', '<=', $nowStr)
             ->where('status', 'scheduled')
             ->count();
 
@@ -659,7 +658,7 @@ class FacultyController extends Controller
                 ->where('meeting_id', $m->id)
                 ->latest('id')
                 ->first();
-            $m->is_date_over = strtotime($m->scheduled_at) < time();
+            $m->is_date_over = MeetingTime::hasPassed($m->scheduled_at);
         }
 
         return response()->json($meetings);
@@ -686,9 +685,9 @@ class FacultyController extends Controller
             return response()->json(['error' => 'Invalid date/time format.'], 422);
         }
 
-        // Validate that date is not before today's start of day
-        $todayTimestamp = strtotime(date('Y-m-d 00:00:00'));
-        if ($scheduledTimestamp < $todayTimestamp) {
+        // Validate that date is not before today's start of day (today in the meeting
+        // time zone; both sides are wall-clock values, so they are compared as such).
+        if (date('Y-m-d', $scheduledTimestamp) < MeetingTime::todayString()) {
             return response()->json(['error' => 'Cannot schedule a meeting on a past date.'], 422);
         }
 
