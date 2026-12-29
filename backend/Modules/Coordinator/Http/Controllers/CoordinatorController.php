@@ -904,6 +904,8 @@ class CoordinatorController extends Controller
             'date' => 'required|date_format:Y-m-d',
             'time' => 'required|date_format:H:i',
             'reason' => 'nullable|string|max:1000',
+            // Optional new venue; left blank, the meeting keeps its current venue.
+            'location' => 'nullable|string|max:255',
         ]);
 
         $meeting = DB::table('meetings')->where('id', $id)->first();
@@ -932,11 +934,14 @@ class CoordinatorController extends Controller
 
         $reason = trim((string) ($validated['reason'] ?? ''));
         $reason = $reason === '' ? null : $reason;
+        $newLocation = trim((string) ($validated['location'] ?? ''));
+        $venueChanged = $newLocation !== '' && $newLocation !== (string) $meeting->location;
+        $location = $venueChanged ? $newLocation : $meeting->location;
         $userId = $this->currentUserId($request);
         $oldValue = $oldAt->format('Y-m-d H:i:s');
         $newValue = $newAt->format('Y-m-d H:i:s');
 
-        DB::transaction(function () use ($meeting, $reason, $userId, $oldValue, $newValue, $oldAt, $newAt) {
+        DB::transaction(function () use ($meeting, $reason, $userId, $oldValue, $newValue, $oldAt, $newAt, $venueChanged, $location) {
             DB::table('meeting_reschedules')->insert([
                 'meeting_id' => $meeting->id,
                 'old_scheduled_at' => $oldValue,
@@ -946,14 +951,17 @@ class CoordinatorController extends Controller
                 'created_at' => now(),
             ]);
 
-            DB::table('meetings')->where('id', $meeting->id)->update([
-                'scheduled_at' => $newValue,
-                'updated_at' => now(),
-            ]);
+            $changes = ['scheduled_at' => $newValue, 'updated_at' => now()];
+            if ($venueChanged) {
+                $changes['location'] = $location;
+            }
+            DB::table('meetings')->where('id', $meeting->id)->update($changes);
 
             $from = $oldAt->format('M j, Y g:i A');
             $to = $newAt->format('M j, Y g:i A');
+            $venueNote = $venueChanged ? " New venue: {$location}." : '';
             $message = "Meeting '{$meeting->title}' has been postponed from {$from} to {$to}."
+                . $venueNote
                 . ($reason ? " Reason: {$reason}" : '');
 
             $participantIds = DB::table('meeting_participants')
@@ -977,6 +985,7 @@ class CoordinatorController extends Controller
                     'user_id' => $userId,
                     'action' => 'Meeting Postponed',
                     'description' => "Meeting \"{$meeting->title}\" (ID: {$meeting->id}) postponed by Coordinator from {$from} to {$to}."
+                        . ($venueChanged ? ' Venue changed from "' . ($meeting->location ?? '') . "\" to \"{$location}\"." : '')
                         . ($reason ? " Reason: {$reason}" : ''),
                     'created_at' => now(),
                 ]);
@@ -993,6 +1002,8 @@ class CoordinatorController extends Controller
                 'time' => $newAt->format('h:i A'),
                 'previous_scheduled_at' => $oldValue,
                 'reason' => $reason,
+                'location' => $location,
+                'venue_changed' => $venueChanged,
             ],
         ]);
     }

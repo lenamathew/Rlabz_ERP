@@ -217,6 +217,10 @@ export async function CoordinatorMeetings(route, router) {
             <input type="time" class="postpone-time" value="${suggestedTime}" required>
           </div>
           <div class="coordinator-form-group full-width">
+            <label>New Venue (optional)</label>
+            <input type="text" class="postpone-location" maxlength="255" placeholder="${meeting.location ? `Leave blank to keep: ${escapeHtml(meeting.location)}` : 'Leave blank to keep the current venue'}">
+          </div>
+          <div class="coordinator-form-group full-width">
             <label>Reason (optional)</label>
             <textarea class="postpone-reason" rows="2" maxlength="1000" placeholder="e.g. Client requested a later date"></textarea>
           </div>
@@ -751,6 +755,7 @@ export async function CoordinatorMeetings(route, router) {
         const date = form.querySelector('.postpone-date').value;
         const time = form.querySelector('.postpone-time').value;
         const reason = form.querySelector('.postpone-reason').value.trim();
+        const location = form.querySelector('.postpone-location').value.trim();
         const timeInput = form.querySelector('.postpone-time');
 
         // Same rules as the server: the new time must be in the future and later
@@ -778,14 +783,15 @@ export async function CoordinatorMeetings(route, router) {
         try {
           const { ok, body } = await apiRequest(`/coordinator/meetings/${id}/postpone`, {
             method: 'POST',
-            body: JSON.stringify({ date, time, reason: reason || null }),
+            // Blank venue is sent as null, so the meeting keeps its current venue.
+            body: JSON.stringify({ date, time, reason: reason || null, location: location || null }),
           });
 
           if (ok) {
             await refreshMeetings();
             expandedPostponeId = null;
             activeTab = 'upcoming';
-            setBanner('success', `Meeting "${meeting?.title || ''}" postponed to ${body?.data?.date || date} at ${body?.data?.time || time}.`);
+            setBanner('success', `Meeting "${meeting?.title || ''}" postponed to ${body?.data?.date || date} at ${body?.data?.time || time}${body?.data?.venue_changed ? ` (venue: ${body.data.location})` : ''}.`);
           } else {
             const fieldError = body?.errors ? Object.values(body.errors).flat()[0] : null;
             setBanner('error', fieldError || body.error || body.message || 'Failed to postpone meeting.');

@@ -66,11 +66,12 @@ class CoordinatorMeetingPostponeTest extends TestCase
         ])->assertStatus(200)->json('access_token');
     }
 
-    private function makeMeeting(Carbon $at, string $status = 'scheduled'): int
+    private function makeMeeting(Carbon $at, string $status = 'scheduled', ?string $location = null): int
     {
         $id = DB::table('meetings')->insertGetId([
             'title' => 'Postpone test ' . uniqid(),
             'scheduled_at' => $at->format('Y-m-d H:i:s'),
+            'location' => $location,
             'status' => $status,
             'created_by' => $this->coordinatorId,
             'created_at' => now(),
@@ -224,6 +225,76 @@ class CoordinatorMeetingPostponeTest extends TestCase
         $this->postpone($id, ['date' => $future, 'time' => '25:99'])->assertStatus(422)->assertJsonValidationErrors('time');
         $this->postpone($id, ['date' => $future, 'time' => '10:00', 'reason' => str_repeat('x', 1001)])
             ->assertStatus(422)->assertJsonValidationErrors('reason');
+        $this->postpone($id, ['date' => $future, 'time' => '10:00', 'location' => str_repeat('x', 256)])
+            ->assertStatus(422)->assertJsonValidationErrors('location');
+        $this->assertSame(0, DB::table('meeting_reschedules')->where('meeting_id', $id)->count());
+    }
+
+    public function test_postponing_with_a_new_venue_updates_the_venue(): void
+    {
+        $oldAt = $this->now()->addDays(2)->setTime(10, 0);
+        $newAt = $this->now()->addDays(5)->setTime(11, 0);
+        $id = $this->makeMeeting($oldAt, 'scheduled', 'Carmel Hall');
+
+        $this->postpone($id, [
+            'date' => $newAt->format('Y-m-d'),
+            'time' => '11:00',
+            'location' => '  Seminar Room 2  ',
+            'reason' => 'Hall unavailable',
+        ])->assertStatus(200)
+            ->assertJsonPath('data.location', 'Seminar Room 2')
+            ->assertJsonPath('data.venue_changed', true);
+
+        // Saved with the new date/time, and still correct when the list is reloaded.
+        $meeting = DB::table('meetings')->where('id', $id)->first();
+        $this->assertSame('Seminar Room 2', $meeting->location);
+        $this->assertSame($newAt->format('Y-m-d H:i:s'), $meeting->scheduled_at);
+        $this->assertSame('scheduled', $meeting->status);
+
+        $listed = collect($this->withHeaders($this->auth)->getJson('/api/coordinator/meetings')
+            ->assertStatus(200)->json('data'))->firstWhere('id', $id);
+        $this->assertSame('Seminar Room 2', $listed['location']);
+        $this->assertTrue($listed['is_rescheduled']);
+
+        // History, notification and audit log are still written, and mention the venue.
+        $this->assertSame(1, DB::table('meeting_reschedules')->where('meeting_id', $id)->count());
+        $this->assertSame(1, DB::table('notifications')
+            ->where('user_id', $this->studentId)
+            ->where('type', 'meeting_rescheduled')
+            ->where('message', 'like', '%New venue: Seminar Room 2.%')
+            ->count());
+        $this->assertSame(1, DB::table('audit_logs')
+            ->where('action', 'Meeting Postponed')
+            ->where('description', 'like', "%(ID: {$id})%Venue changed from \"Carmel Hall\" to \"Seminar Room 2\".%")
+            ->count());
+    }
+
+    public function test_postponing_without_a_venue_keeps_the_current_venue(): void
+    {
+        $id = $this->makeMeeting($this->now()->addDays(2)->setTime(10, 0), 'scheduled', 'Carmel Hall');
+
+        // Field omitted, empty, whitespace only and null: venue is never changed.
+        $payloads = [[], ['location' => ''], ['location' => '   '], ['location' => null]];
+        foreach ($payloads as $i => $extra) {
+            $newAt = $this->now()->addDays(3 + $i)->setTime(10, 0);
+            $this->postpone($id, array_merge(['date' => $newAt->format('Y-m-d'), 'time' => '10:00'], $extra))
+                ->assertStatus(200)
+                ->assertJsonPath('data.location', 'Carmel Hall')
+                ->assertJsonPath('data.venue_changed', false);
+
+            $meeting = DB::table('meetings')->where('id', $id)->first();
+            $this->assertSame('Carmel Hall', $meeting->location);
+            $this->assertSame($newAt->format('Y-m-d H:i:s'), $meeting->scheduled_at);
+        }
+
+        $this->assertSame(count($payloads), DB::table('meeting_reschedules')->where('meeting_id', $id)->count());
+        $this->assertSame(0, DB::table('notifications')
+            ->where('user_id', $this->studentId)
+            ->where('message', 'like', '%New venue%')
+            ->count());
+        $this->assertSame(0, DB::table('audit_logs')
+            ->where('description', 'like', "%(ID: {$id})%Venue changed%")
+            ->count());
     }
 
     public function test_only_scheduled_meetings_can_be_postponed(): void
